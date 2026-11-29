@@ -1,10 +1,10 @@
-const CACHE_NAME = "minha-oficina-shell-v58";
+const CACHE_NAME = "minha-oficina-shell-v59";
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/styles.css?v=58",
+  "/styles.css?v=59",
   "/styles.css?v=46",
-  "/app.js?v=58",
+  "/app.js?v=59",
   "/tv",
   "/tv.html",
   "/tv.css?v=46",

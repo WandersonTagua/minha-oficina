@@ -2637,17 +2637,44 @@ select {
   border-radius: 10px;
 }
 
-.sponsor-video-controls {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
+#autonomousSponsorMedia {
+  position: relative;
+}
+
+.sponsor-video-icon {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 72%);
+  color: white;
+}
+
+.sponsor-video-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sponsor-video-mute {
+  top: 8px;
+}
+
+.sponsor-video-expand {
+  bottom: 8px;
 }
 
 #autonomousSponsorMedia:is(:fullscreen, .sponsor-video-expanded) {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: block;
   padding: 12px;
   background: #091c2c;
 }

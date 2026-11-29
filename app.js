@@ -324,18 +324,32 @@ const sponsorBanner = document.querySelector("#autonomousSponsorBanner");
 
 function createSponsorVideoControls(video, container) {
   const controls = createElement("div", "sponsor-video-controls");
-  const mute = createElement("button", "button", "Ativar som");
-  const expand = createElement("button", "button", "Expandir");
+  const mute = createElement("button", "sponsor-video-icon sponsor-video-mute");
+  const expand = createElement("button", "sponsor-video-icon sponsor-video-expand");
+  const setIcon = (button, label, drawing) => {
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", drawing);
+    svg.append(path);
+    button.replaceChildren(svg);
+  };
   mute.type = expand.type = "button";
+  const updateMute = () => setIcon(mute, video.muted ? "Ativar som" : "Silenciar",
+    video.muted ? "M3 9h4l5-4v14l-5-4H3z M16 9l5 6m0-6-5 6" : "M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12");
   mute.addEventListener("click", () => {
     video.muted = !video.muted;
-    mute.textContent = video.muted ? "Ativar som" : "Silenciar";
+    updateMute();
     if (video.paused) video.play().catch(() => {});
   });
 
   const updateExpand = () => {
     const expanded = document.fullscreenElement === container || container.classList.contains("sponsor-video-expanded");
-    expand.textContent = expanded ? "Sair da tela cheia" : "Expandir";
+    setIcon(expand, expanded ? "Sair da tela cheia" : "Expandir",
+      expanded ? "M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5" : "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5");
   };
   container.onfullscreenchange = updateExpand;
   expand.addEventListener("click", async () => {
@@ -360,6 +374,8 @@ function createSponsorVideoControls(video, container) {
     }
   });
   controls.append(mute, expand);
+  updateMute();
+  updateExpand();
   return controls;
 }
 
@@ -532,6 +548,10 @@ function showAuthenticated(user) {
   elements.accountName.textContent = user.name;
   elements.accountEmail.textContent = user.email;
   elements.accountAvatar.textContent = user.name?.charAt(0).toLocaleUpperCase("pt-BR") || "M";
+  if (user.role === "autonomous") {
+    setupRoleUi();
+    showSection("mechanicalTom");
+  }
   document.body.classList.remove("auth-pending");
   document.body.classList.add("authenticated");
   renderOrganizationBrand();
@@ -721,14 +741,13 @@ async function loadApp() {
 }
 
 async function refreshRoleData() {
-  setupRoleUi();
   if (state.user.role === "autonomous") {
     setServicesFromPayload(await api("/api/services"));
-    showSection("mechanicalTom");
     renderServices();
     startServicesPolling();
     return;
   }
+  setupRoleUi();
   if (state.user.role === "employee") {
     const [{ tools }, attendance, services] = await Promise.all([
       api("/api/tools"),
