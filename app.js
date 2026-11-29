@@ -2399,7 +2399,7 @@ function showSection(sectionName) {
     attendance: "Início",
     serviceHistory: "Histórico",
     autonomousSales: "Serviços vendidos",
-    mechanicalTom: "Mechanical Tom",
+    mechanicalTom: "Mecânico Autônomo",
     security: "Segurança e dados",
   };
   elements.homeSection.classList.toggle("active", sectionName === "home");

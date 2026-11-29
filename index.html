@@ -72,11 +72,11 @@
             </label>
             <p class="form-error" id="loginError"></p>
             <button class="button button-primary auth-submit" id="loginSubmit" type="submit">Entrar na minha conta</button>
-            <button class="button button-secondary" id="openAutonomousApplication" type="button">Solicitar acesso ao Mechanical Tom</button>
+            <button class="button button-secondary" id="openAutonomousApplication" type="button">Solicitar acesso como mecânico autônomo</button>
             <p class="legal-links"><a href="/termos" target="_blank">Termos de uso</a><span>•</span><a href="/privacidade" target="_blank">Política de privacidade</a></p>
           </form>
           <form class="auth-form" id="autonomousApplicationForm" hidden>
-            <h2>Cadastro no Mechanical Tom</h2>
+            <h2>Cadastro de mecânico autônomo</h2>
             <p>Solicite acesso para registrar e acompanhar seus serviços como mecânico autônomo.</p>
             <label class="field">Nome completo
               <input name="name" autocomplete="name" maxlength="100" required />
@@ -222,7 +222,7 @@
           </button>
           <button class="nav-item" data-section="mechanicalTom" hidden>
             <span class="nav-icon">⚙</span>
-            Mechanical Tom
+            Mecânico Autônomo
           </button>
           <button class="nav-item" data-section="serviceHistory">
             <span class="nav-icon">▤</span>
@@ -817,7 +817,7 @@
         <section class="page-section" id="mechanicalTomSection">
           <div class="attendance-mobile">
             <article class="card team-card" id="autonomousApplicationsPanel" hidden>
-              <h2>Solicitações do Mechanical Tom</h2>
+              <h2>Solicitações de mecânicos autônomos</h2>
               <div class="team-list" id="autonomousApplicationsList"></div>
             </article>
             <div id="autonomousServicesPanel" hidden>
@@ -971,6 +971,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=48"></script>
+    <script src="/app.js?v=49"></script>
   </body>
 </html>

@@ -1777,7 +1777,7 @@ async function handleApi(request, response, pathname) {
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
     && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services"
     && !/^\/api\/services\/(?:start|sales|[^/]+\/(?:update|finish))$/.test(pathname)) {
-    sendJson(response, 403, { error: "Função indisponível no Mechanical Tom." });
+    sendJson(response, 403, { error: "Função indisponível para mecânicos autônomos." });
     return;
   }
 
