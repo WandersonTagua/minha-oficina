@@ -490,6 +490,24 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal((await readSponsor(first.cookie)).body.sponsor, null);
     assert.equal((await setSponsorVisibility(true)).body.sponsor.visible, true);
     assert.deepEqual((await readSponsor(first.cookie)).body.sponsor, sponsor);
+    const videoBytes = Buffer.from("0123456789");
+    const uploadedVideo = await fetch(`${baseUrl}${sponsorRoute}?name=Parceiro+Teste`, {
+      method: "POST",
+      headers: { Cookie: ownerCookie, "Content-Type": "video/mp4" },
+      body: videoBytes,
+    });
+    assert.equal(uploadedVideo.status, 200);
+    const { sponsor: videoSponsor } = await uploadedVideo.json();
+    const videoUrl = `${baseUrl}${videoSponsor.url}`;
+    const initialBytes = await fetch(videoUrl, { headers: { Range: "bytes=0-1" } });
+    assert.equal(initialBytes.status, 206);
+    assert.equal(initialBytes.headers.get("content-range"), "bytes 0-1/10");
+    assert.equal(initialBytes.headers.get("accept-ranges"), "bytes");
+    assert.equal(initialBytes.headers.get("content-type"), "video/mp4");
+    assert.equal(await initialBytes.text(), "01");
+    const metadata = await fetch(videoUrl, { method: "HEAD" });
+    assert.equal(metadata.headers.get("content-length"), "10");
+    assert.equal((await fetch(videoUrl, { headers: { Range: "bytes=10-" } })).status, 416);
 
     const start = (body) => request(baseUrl, "/api/services/start", { method: "POST", cookie: first.cookie, body });
     assert.equal((await start({ title: "Troca de óleo" })).response.status, 400);

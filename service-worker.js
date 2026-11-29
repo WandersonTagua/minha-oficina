@@ -1,4 +1,4 @@
-const CACHE_NAME = "minha-oficina-shell-v56";
+const CACHE_NAME = "minha-oficina-shell-v57";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -35,6 +35,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || event.request.url.includes("/api/")) return;
+  if (new URL(event.request.url).pathname.startsWith("/media/")) return;
 
   event.respondWith(
     fetch(event.request)

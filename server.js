@@ -3133,7 +3133,7 @@ async function handleApi(request, response, pathname) {
   sendJson(response, 404, { error: "Rota não encontrada." });
 }
 
-async function serveStatic(response, pathname) {
+async function serveStatic(request, response, pathname) {
   if (pathname.startsWith("/cadastro/")) {
     pathname = "/index.html";
   }
@@ -3146,12 +3146,33 @@ async function serveStatic(response, pathname) {
       sendJson(response, 404, { error: "Mídia não encontrada." });
       return;
     }
-    response.writeHead(200, {
+    const headers = {
       "Content-Type": contentTypes[path.extname(fileName)] || "application/octet-stream",
       "Cache-Control": "public, max-age=86400",
       "X-Content-Type-Options": "nosniff",
-    });
-    response.end(data);
+    };
+    let contents = data;
+    let status = 200;
+    if (headers["Content-Type"].startsWith("video/")) {
+      headers["Accept-Ranges"] = "bytes";
+      const range = request.method === "GET" && /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || "");
+      if (range && (range[1] || range[2])) {
+        const [, first, last] = range;
+        const start = first ? Number(first) : Math.max(0, data.length - Number(last));
+        const end = first && last ? Math.min(Number(last), data.length - 1) : data.length - 1;
+        if (start > end) {
+          response.writeHead(416, { ...headers, "Content-Range": `bytes */${data.length}` });
+          response.end();
+          return;
+        }
+        status = 206;
+        headers["Content-Range"] = `bytes ${start}-${end}/${data.length}`;
+        contents = data.subarray(start, end + 1);
+      }
+    }
+    headers["Content-Length"] = contents.length;
+    response.writeHead(status, headers);
+    response.end(request.method === "HEAD" ? undefined : contents);
     return;
   }
 
@@ -3193,8 +3214,8 @@ const server = http.createServer(async (request, response) => {
   try {
     if (pathname.startsWith("/api/")) {
       await handleApi(request, response, pathname);
-    } else if (request.method === "GET") {
-      await serveStatic(response, pathname);
+    } else if (request.method === "GET" || (request.method === "HEAD" && pathname.startsWith("/media/"))) {
+      await serveStatic(request, response, pathname);
     } else {
       sendJson(response, 405, { error: "Método não permitido." });
     }
