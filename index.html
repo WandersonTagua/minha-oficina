@@ -72,12 +72,12 @@
             </label>
             <p class="form-error" id="loginError"></p>
             <button class="button button-primary auth-submit" id="loginSubmit" type="submit">Entrar na minha conta</button>
-            <button class="button button-secondary" id="openAutonomousApplication" type="button">Solicitar acesso como mecânico autônomo</button>
+            <button class="button button-secondary" id="openAutonomousApplication" type="button">Cadastro gratuito para mecânico autônomo</button>
             <p class="legal-links"><a href="/termos" target="_blank">Termos de uso</a><span>•</span><a href="/privacidade" target="_blank">Política de privacidade</a></p>
           </form>
           <form class="auth-form" id="autonomousApplicationForm" hidden>
             <h2>Cadastro de mecânico autônomo</h2>
-            <p>Solicite acesso para registrar e acompanhar seus serviços como mecânico autônomo.</p>
+            <p>Crie sua conta grátis e comece a registrar seus serviços.</p>
             <label class="field">Nome completo
               <input name="name" autocomplete="name" maxlength="100" required />
             </label>
@@ -92,7 +92,7 @@
               <span>Li e aceito os <a href="/termos" target="_blank" rel="noopener">termos de uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">política de privacidade</a>.</span>
             </label>
             <p class="form-error" id="autonomousApplicationMessage" role="status"></p>
-            <button class="button button-primary" type="submit">Enviar solicitação</button>
+            <button class="button button-primary" type="submit">Criar conta grátis</button>
             <button class="button button-secondary" id="closeAutonomousApplication" type="button">Voltar para o login</button>
           </form>
           <form class="auth-form" id="inviteRegisterForm" hidden>
@@ -818,11 +818,13 @@
           <div class="attendance-mobile">
             <article class="card team-card" id="autonomousApplicationsPanel" hidden>
               <h2>Solicitações de mecânicos autônomos</h2>
+              <p>Cadastros novos entram direto no plano grátis. Aqui aparecem apenas solicitações anteriores.</p>
               <div class="team-list" id="autonomousApplicationsList"></div>
             </article>
             <div id="autonomousServicesPanel" hidden>
               <article class="card team-card">
                 <h2>Meus serviços</h2>
+                <p id="autonomousPlanLabel">Plano grátis</p>
                 <button class="button button-primary" id="openAutonomousService" type="button" aria-expanded="false"
                   aria-controls="autonomousServiceForm">Iniciar serviço</button>
                 <div id="autonomousServiceForm" hidden></div>
@@ -831,6 +833,10 @@
                 <h3>Serviços em andamento</h3>
                 <div class="service-list" id="autonomousServicesList"></div>
               </article>
+              <details class="terms-box">
+                <summary>Versão Premium</summary>
+                <p>Compra única para remover anúncios e liberar recursos extras. Disponibilidade em breve.</p>
+              </details>
             </div>
           </div>
         </section>
@@ -971,6 +977,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=50"></script>
+    <script src="/app.js?v=51"></script>
   </body>
 </html>

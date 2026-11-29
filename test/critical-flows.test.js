@@ -429,30 +429,39 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(shopServices.body.all.find((service) => service.id === serviceId).chargedAmountCents, undefined);
   });
 
-  await context.test("Mechanical Tom libera cadastro e mantém ordens isoladas por autônomo", async () => {
+  await context.test("mecânicos autônomos entram no plano grátis e têm ordens isoladas", async () => {
     const route = "/api/mechanical-tom/applications";
     const password = "senha-autonomo-teste";
     const signup = (email, termsAccepted = true) => request(baseUrl, route, {
       method: "POST",
-      body: { name: "Mecânico Autônomo", email, password, termsAccepted },
+      body: { name: "Mecânico Autônomo", email, password, termsAccepted, autonomousPlan: "premium" },
     });
     const emails = ["autonomo1@example.com", "autonomo2@example.com"];
     assert.equal((await signup(emails[0], false)).response.status, 400);
-    for (const email of emails) assert.equal((await signup(email)).response.status, 201);
-    const pendingLogin = await request(baseUrl, "/api/auth/login", {
-      method: "POST", body: { email: emails[0], password },
-    });
-    assert.equal(pendingLogin.response.status, 401);
+    const first = await signup(emails[0]);
+    const second = await signup(emails[1]);
+    for (const signupResult of [first, second]) {
+      assert.equal(signupResult.response.status, 201);
+      assert.equal(signupResult.body.user.autonomousPlan, "free");
+      assert.match(signupResult.cookie, /^session=/);
+    }
+    assert.equal((await signup(emails[0])).response.status, 409);
     assert.equal((await request(baseUrl, route, { cookie: managerCookie })).response.status, 403);
     const list = await request(baseUrl, route, { cookie: ownerCookie });
-    assert.equal(list.body.applications.length, 2);
-    assert.doesNotMatch(JSON.stringify(list.body), /password|salt|hash/i);
-    for (const application of list.body.applications) {
-      assert.equal((await request(baseUrl, `${route}/${application.id}/approve`, {
-        method: "POST", cookie: ownerCookie,
-      })).response.status, 200);
-    }
-    const [first, second] = await Promise.all(emails.map((email) => login(baseUrl, email, password)));
+    assert.deepEqual(list.body.applications, []);
+    const legacyStore = JSON.parse(fs.readFileSync(process.env.DATA_FILE, "utf8"));
+    const legacyEmail = "autonomo-pendente@example.com";
+    legacyStore.autonomousApplications.push({
+      id: "solicitacao-antiga", name: "Mecânico Pendente", email: legacyEmail,
+      passwordData: require("../server").hashPassword(password),
+      submittedAt: "2026-09-01T12:00:00Z", termsVersion: "2026-09-16.1",
+    });
+    fs.writeFileSync(process.env.DATA_FILE, JSON.stringify(legacyStore));
+    assert.equal((await request(baseUrl, "/api/auth/login", {
+      method: "POST", body: { email: legacyEmail, password: "senha-errada" },
+    })).response.status, 401);
+    assert.equal((await login(baseUrl, legacyEmail, password)).body.user.autonomousPlan, "free");
+    assert.deepEqual((await request(baseUrl, route, { cookie: ownerCookie })).body.applications, []);
     assert.equal(first.body.user.role, "autonomous");
     assert.equal(first.body.user.organizationId, "");
     const start = (body) => request(baseUrl, "/api/services/start", { method: "POST", cookie: first.cookie, body });

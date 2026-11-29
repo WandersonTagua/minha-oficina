@@ -295,7 +295,7 @@ async function submitAutonomousApplication(event) {
   const message = document.querySelector("#autonomousApplicationMessage");
   button.disabled = true;
   try {
-    await api("/api/mechanical-tom/applications", {
+    const { user } = await api("/api/mechanical-tom/applications", {
       method: "POST",
       body: JSON.stringify({
         name: form.elements.name.value,
@@ -305,7 +305,10 @@ async function submitAutonomousApplication(event) {
       }),
     });
     form.reset();
-    message.textContent = "Solicitação enviada. Aguarde a liberação pelo responsável pelo aplicativo.";
+    showAuthenticated(user);
+    await refreshRoleData();
+    renderAll();
+    showToast("Conta grátis criada.");
   } catch (error) {
     message.textContent = error.message;
   } finally {
@@ -951,6 +954,9 @@ function setupRoleUi() {
   });
   document.querySelector("#autonomousApplicationsPanel").hidden = role !== "owner";
   document.querySelector("#autonomousServicesPanel").hidden = role !== "autonomous";
+  document.querySelector("#autonomousPlanLabel").textContent = state.user?.autonomousPlan === "premium"
+    ? "Plano Premium"
+    : "Plano grátis";
   document.querySelector("#autonomousHistorySearch").hidden = role !== "autonomous";
   document.querySelector('[data-section="attendance"]').style.order = role === "employee" ? "-1" : "";
   document.querySelector('[data-section="inventory"]').style.order = role === "employee" ? "1" : "";

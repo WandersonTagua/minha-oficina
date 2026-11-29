@@ -841,6 +841,13 @@ function createUserWithPasswordData({ name, email, passwordData, role, organizat
   };
 }
 
+function createFreeAutonomousUser({ name, email, passwordData, acceptedAt, version }) {
+  const user = createUserWithPasswordData({ name, email, passwordData, role: "autonomous" });
+  user.autonomousPlan = "free";
+  user.terms = { accepted: true, acceptedAt, version };
+  return user;
+}
+
 function isOperationalRole(role) {
   return ["manager", "reception"].includes(role);
 }
@@ -1319,6 +1326,7 @@ function publicUser(user, store) {
     email: user.email,
     role: user.role || "manager",
     roleLabel: roleLabel(user.role || "manager"),
+    ...(user.role === "autonomous" ? { autonomousPlan: user.autonomousPlan || "free" } : {}),
     active: user.active !== false,
     organizationId: user.organizationId || "",
     organizationName: organization?.name || "",
@@ -1713,17 +1721,25 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const store = await readStore();
-    store.autonomousApplications ||= [];
-    if (store.users.some((user) => user.email === email) || store.autonomousApplications.some((application) => application.email === email)) {
-      sendJson(response, 409, { error: "Já existe uma conta ou solicitação para este e-mail." });
+    if (!store.users.some((user) => user.role === "owner" && user.active !== false)) {
+      sendJson(response, 409, { error: "O cadastro estará disponível após a configuração inicial do aplicativo." });
       return;
     }
-    store.autonomousApplications.push({
-      id: crypto.randomUUID(), name, email, passwordData: hashPassword(password),
-      submittedAt: new Date().toISOString(), termsVersion,
+    store.autonomousApplications ||= [];
+    if (store.users.some((user) => user.email === email)
+      || store.autonomousApplications.some((application) => application.email === email)) {
+      sendJson(response, 409, { error: "Este e-mail já foi cadastrado. Entre com seu e-mail e senha." });
+      return;
+    }
+    const user = createFreeAutonomousUser({
+      name, email, passwordData: hashPassword(password),
+      acceptedAt: new Date().toISOString(), version: termsVersion,
     });
+    store.users.push(user);
+    recordApplicationAccess(store, user, request);
     await writeStore(store);
-    sendJson(response, 201, { ok: true });
+    createSession(response, user.id, request);
+    sendJson(response, 201, { user: publicUser(user, store) });
     return;
   }
 
@@ -1734,8 +1750,23 @@ async function handleApi(request, response, pathname) {
     }
     const body = await readJsonBody(request);
     const store = await readStore();
-    const user = store.users.find((item) => item.email === normalizeEmail(body.email));
-    if (!user || !passwordMatches(String(body.password || ""), user)) {
+    const email = normalizeEmail(body.email);
+    const password = String(body.password || "");
+    let user = store.users.find((item) => item.email === email);
+    if (!user && store.users.some((item) => item.role === "owner" && item.active !== false)) {
+      const applications = store.autonomousApplications || [];
+      const index = applications.findIndex((application) => application.email === email);
+      const pending = applications[index];
+      if (pending?.passwordData?.salt && pending.passwordData.hash
+        && passwordMatches(password, { passwordSalt: pending.passwordData.salt, passwordHash: pending.passwordData.hash })) {
+        user = createFreeAutonomousUser({
+          ...pending, acceptedAt: pending.submittedAt, version: pending.termsVersion,
+        });
+        store.users.push(user);
+        applications.splice(index, 1);
+      }
+    }
+    if (!user || !passwordMatches(password, user)) {
       recordFailedLogin(request);
       sendJson(response, 401, { error: "E-mail ou senha incorretos." });
       return;
@@ -1801,8 +1832,9 @@ async function handleApi(request, response, pathname) {
           sendJson(response, 409, { error: "Já existe uma conta para este e-mail." });
           return;
         }
-        const user = createUserWithPasswordData({ ...application, role: "autonomous" });
-        user.terms = { accepted: true, acceptedAt: application.submittedAt, version: application.termsVersion };
+        const user = createFreeAutonomousUser({
+          ...application, acceptedAt: application.submittedAt, version: application.termsVersion,
+        });
         context.store.users.push(user);
       }
       applications.splice(index, 1);

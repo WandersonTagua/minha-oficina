@@ -35,6 +35,7 @@ test("uma instalação limpa cria apenas um dono com o seed desligado", async (c
   assert.equal(initial.headers.get("cache-control"), "no-store");
   assert.equal((await post("/api/dev/seed", { key })).status, 404);
   assert.equal((await post("/api/auth/register", owner)).status, 403);
+  assert.equal((await post("/api/mechanical-tom/applications", { ...owner, termsAccepted: true })).status, 409);
   assert.equal((await post(setupPath, { ...owner, key: "incorreto" })).status, 403);
   assert.equal((await post(setupPath, { ...owner, password: key, key })).status, 400);
 
