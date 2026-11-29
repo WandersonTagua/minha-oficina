@@ -246,6 +246,9 @@ function showAuth() {
   state.mechanicTools = [];
   state.services = { availableMechanics: [], active: [], mine: [], history: [], all: [] };
   state.profileEditing = false;
+  elements.dispatchServiceForm.reset();
+  elements.employeeServicesList.replaceChildren();
+  document.querySelector("#autonomousServicesList").replaceChildren();
   stopServicesPolling();
   document.body.classList.remove("authenticated");
   document.body.classList.add("auth-pending");
@@ -587,6 +590,7 @@ async function refreshRoleData() {
     setServicesFromPayload(await api("/api/services"));
     showSection("mechanicalTom");
     renderServices();
+    startServicesPolling();
     return;
   }
   if (state.user.role === "employee") {
@@ -1364,32 +1368,29 @@ function renderServices(options = {}) {
   renderServiceHistory();
 }
 
-function hasServiceFormInProgress() {
-  return [...document.querySelectorAll(".service-response-form, .service-update-form")].some((form) => {
-    if (form.contains(document.activeElement)) return true;
-    const plate = form.elements.plate?.value.trim();
-    const mileage = form.elements.mileage?.value.trim();
-    const vehicleOwnerName = form.elements.vehicleOwnerName?.value.trim();
-    const rejectionReason = form.elements.rejectionReason?.value.trim();
-    const observation = form.elements.observation?.value.trim();
-    const vehicleBrand = form.elements.vehicleBrand?.value.trim();
-    const vehicleModel = form.elements.vehicleModel?.value.trim();
-    const vehicleYear = form.elements.vehicleYear?.value.trim();
-    const vehicleColor = form.elements.vehicleColor?.value.trim();
-    const dashboardPhoto = form.elements.dashboardPhoto?.files?.length;
-    const platePhoto = form.elements.platePhoto?.files?.length;
-    const updatePhoto = form.elements.photo?.files?.length;
-    return Boolean(plate || mileage || vehicleOwnerName || rejectionReason || observation || vehicleBrand || vehicleModel || vehicleYear || vehicleColor || dashboardPhoto || platePhoto || updatePhoto);
-  });
+function hasServiceDraft(card) {
+  return [...card.querySelectorAll("form")].some((form) =>
+    form.contains(document.activeElement) || form.dataset.submitting === "true" ||
+    [...form.querySelectorAll("input, textarea")].some((field) =>
+      field.type === "file" ? field.files.length > 0 : field.value !== field.defaultValue,
+    ),
+  );
 }
 
 function renderAvailableMechanics() {
   if (!elements.availableMechanicsList) return;
   const queue = state.services.availableMechanics || [];
+  const selected = elements.dispatchMechanic.value;
   elements.dispatchMechanic.replaceChildren(new Option("Selecione pela ordem da fila", ""));
   queue.forEach((mechanic, index) => {
     elements.dispatchMechanic.append(new Option(`${index + 1}. ${mechanic.name}`, mechanic.userId));
   });
+  if (selected && !queue.some((mechanic) => mechanic.userId === selected)) {
+    const option = new Option("Mecânico selecionado indisponível", selected);
+    option.disabled = true;
+    elements.dispatchMechanic.append(option);
+  }
+  elements.dispatchMechanic.value = selected;
 
   if (!queue.length) {
     elements.availableMechanicsList.replaceChildren(
@@ -1792,23 +1793,48 @@ function createServiceUpdateForm(service) {
   return form;
 }
 
-function renderEmployeeServices(options = {}) {
+const serviceCardSnapshots = new WeakMap();
+
+function renderEmployeeServices({ replaceServiceId } = {}) {
   const autonomous = state.user?.role === "autonomous";
   const list = autonomous ? document.querySelector("#autonomousServicesList") : elements.employeeServicesList;
   if (!list) return;
-  if (!options.forceEmployee && hasServiceFormInProgress()) return;
   const services = state.services.mine || [];
-  if (!services.length) {
-    list.replaceChildren(
-      createElement("p", "tool-card-subtitle", autonomous ? "Nenhum serviço em andamento." : "Nenhum serviço enviado para você agora."),
-    );
-    return;
+  const cards = new Map([...list.children].filter((node) => node.dataset.serviceId).map((node) => [node.dataset.serviceId, node]));
+  list.querySelector(":scope > .tool-card-subtitle")?.remove();
+  for (const service of [...services].reverse()) {
+    const current = cards.get(service.id);
+    cards.delete(service.id);
+    const snapshot = JSON.stringify([service, Boolean(state.attendance.mine)]);
+    const keepDraft = current && service.id !== replaceServiceId && hasServiceDraft(current);
+    if (keepDraft) {
+      if (current.dataset.serviceStatus !== service.status && !current.querySelector("[data-service-draft-notice]")) {
+        const notice = createElement("p", "service-meta", `Status atualizado: ${serviceStatusLabel(service.status)}. Seus dados digitados foram preservados.`);
+        notice.dataset.serviceDraftNotice = "";
+        current.prepend(notice);
+      }
+      continue;
+    }
+    if (current && service.id !== replaceServiceId && serviceCardSnapshots.get(current) === snapshot) continue;
+    const card = service.status === "pending" ? createPendingServiceCard(service) : createRunningServiceCard(service);
+    card.dataset.serviceId = service.id;
+    card.dataset.serviceStatus = service.status;
+    serviceCardSnapshots.set(card, snapshot);
+    if (current) current.replaceWith(card);
+    else list.prepend(card);
   }
-  list.replaceChildren(
-    ...services.map((service) =>
-      service.status === "pending" ? createPendingServiceCard(service) : createRunningServiceCard(service),
-    ),
-  );
+  for (const [id, card] of cards) {
+    if (id === replaceServiceId || !hasServiceDraft(card)) {
+      card.remove();
+    } else if (!card.querySelector("[data-service-draft-notice]")) {
+      const notice = createElement("p", "service-meta", "O serviço saiu da lista. Os dados que você digitou continuam neste formulário.");
+      notice.dataset.serviceDraftNotice = "";
+      card.prepend(notice);
+    }
+  }
+  if (!list.children.length) {
+    list.append(createElement("p", "tool-card-subtitle", autonomous ? "Nenhum serviço em andamento." : "Nenhum serviço enviado para você agora."));
+  }
 }
 
 function createServiceHistoryCard(service) {
@@ -2591,22 +2617,41 @@ async function deleteOrganization(user) {
 }
 
 async function refreshServices() {
-  if (!state.user?.organizationId) return;
+  const user = state.user;
+  if (!user || (!user.organizationId && user.role !== "autonomous")) return;
+  const previous = state.services;
   try {
-    const previousPending = new Set((state.services.mine || []).filter((service) => service.status === "pending").map((service) => service.id));
-    const services = await api("/api/services");
-    const preserveEmployeeForm = state.user.role === "employee" && hasServiceFormInProgress();
-    setServicesFromPayload({
-      ...services,
-      mine: preserveEmployeeForm ? state.services.mine : services.mine || [],
-    });
-    renderServices();
-    const hasNewPending = !preserveEmployeeForm && state.user.role === "employee" && (state.services.mine || []).some(
-      (service) => service.status === "pending" && !previousPending.has(service.id),
-    );
-    if (hasNewPending) showToast("Novo serviço recebido.");
+    const [services, attendance] = await Promise.all([
+      api("/api/services", { cache: "no-store" }),
+      user.role === "autonomous" ? null : api("/api/attendance", { cache: "no-store" }),
+    ]);
+    if (state.user !== user || state.services !== previous) return;
+    setServicesFromPayload(services);
+    if (attendance && JSON.stringify(attendance) !== JSON.stringify(state.attendance)) {
+      state.attendance = attendance;
+      renderAttendance();
+    }
+    if (JSON.stringify(state.services.availableMechanics) !== JSON.stringify(previous.availableMechanics)) renderAvailableMechanics();
+    if (JSON.stringify(state.services.active) !== JSON.stringify(previous.active)) renderActiveServices();
+    if (JSON.stringify(state.services.all) !== JSON.stringify(previous.all)) renderPlateSearchResults();
+    if (JSON.stringify(state.services.history) !== JSON.stringify(previous.history)) renderServiceHistory();
+    renderEmployeeServices();
+    const newPending = state.services.mine.some((service) =>
+      service.status === "pending" && !previous.mine.some((item) => item.id === service.id && item.status === "pending"));
+    const newApproval = state.services.mine.some((service) =>
+      service.status === "approval_granted" && !previous.mine.some((item) => item.id === service.id && item.approvedAt === service.approvedAt));
+    const newPause = state.services.active.find((service) => ["approval_paused", "paused"].includes(service.status)
+      && service.managerId === user.id
+      && !previous.active.some((item) => item.id === service.id && item.status === service.status
+        && item.approvalPausedAt === service.approvalPausedAt && item.pausedAt === service.pausedAt));
+    if (newPause) {
+      const label = newPause.status === "approval_paused" ? "serviço pausado para aprovação" : "serviço pausado";
+      showToast(`${newPause.title}: ${label}.`);
+    }
+    else if (newApproval) showToast("Serviço aprovado pelo cliente.");
+    else if (newPending) showToast("Novo serviço recebido.");
   } catch {
-    stopServicesPolling();
+    // A próxima consulta tenta novamente sem alterar os formulários.
   }
 }
 
@@ -2625,21 +2670,35 @@ function stopServicesPolling() {
 
 async function submitDispatchService(event) {
   event.preventDefault();
+  const mechanicId = elements.dispatchMechanic.value;
+  if (!state.services.availableMechanics.some((mechanic) => mechanic.userId === mechanicId)) {
+    showToast("Selecione um mecânico disponível para despachar.");
+    elements.dispatchMechanic.focus();
+    return;
+  }
+  const title = elements.dispatchTitle.value;
+  const notes = elements.dispatchNotes.value;
+  const button = event.submitter;
+  if (button) button.disabled = true;
   try {
     const services = await api("/api/services", {
       method: "POST",
       body: JSON.stringify({
-        mechanicId: elements.dispatchMechanic.value,
-        title: elements.dispatchTitle.value.trim(),
-        notes: elements.dispatchNotes.value.trim(),
+        mechanicId,
+        title: title.trim(),
+        notes: notes.trim(),
       }),
     });
     setServicesFromPayload(services);
-    elements.dispatchServiceForm.reset();
+    if (elements.dispatchMechanic.value === mechanicId && elements.dispatchTitle.value === title && elements.dispatchNotes.value === notes) {
+      elements.dispatchServiceForm.reset();
+    }
     renderServices();
     showToast("Serviço enviado para o mecânico.");
   } catch (error) {
     showToast(error.message);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 
@@ -2725,7 +2784,7 @@ async function acceptService(event, serviceId) {
     } else {
       resetAutonomousServiceForm();
     }
-    renderServices({ forceEmployee: true });
+    renderServices({ replaceServiceId: serviceId });
     showToast(serviceId ? "Serviço aceito." : "Serviço iniciado.");
   } catch (error) {
     form.dataset.submitting = "";
@@ -2795,7 +2854,7 @@ async function rejectService(form, serviceId) {
     setServicesFromPayload(services);
     state.attendance = await api("/api/attendance");
     renderAttendance();
-    renderServices({ forceEmployee: true });
+    renderServices({ replaceServiceId: serviceId });
     showToast("Serviço rejeitado. Você voltou para o fim da fila.");
   } catch (error) {
     form.dataset.submitting = "";
@@ -2816,7 +2875,7 @@ async function finishService(serviceId, chargedAmount) {
       state.attendance = await api("/api/attendance");
       renderAttendance();
     }
-    renderServices({ forceEmployee: true });
+    renderServices({ replaceServiceId: serviceId });
     showToast(autonomous ? "Serviço finalizado." : "Serviço finalizado. Você voltou para a fila.");
   } catch (error) {
     showToast(error.message);
@@ -2829,7 +2888,7 @@ async function pauseServiceForApproval(serviceId) {
     setServicesFromPayload(services);
     state.attendance = await api("/api/attendance");
     renderAttendance();
-    renderServices({ forceEmployee: true });
+    renderServices({ replaceServiceId: serviceId });
     showToast("Serviço pausado para aprovação. Você voltou para o fim da fila.");
   } catch (error) {
     showToast(error.message);
@@ -2870,7 +2929,7 @@ async function submitServiceUpdate(event, serviceId) {
       body: JSON.stringify({ observation, photo }),
     });
     setServicesFromPayload(services);
-    renderServices({ forceEmployee: true });
+    renderServices({ replaceServiceId: serviceId });
     showToast("Atualização salva no serviço.");
   } catch (error) {
     form.dataset.submitting = "";
@@ -2885,7 +2944,7 @@ async function resumeService(serviceId) {
     setServicesFromPayload(services);
     state.attendance = await api("/api/attendance");
     renderAttendance();
-    renderServices({ forceEmployee: true });
+    renderServices({ replaceServiceId: serviceId });
     showToast("Serviço retomado.");
   } catch (error) {
     showToast(error.message);
@@ -3010,6 +3069,10 @@ document.querySelector("#generateInviteLinkButton").addEventListener("click", ()
   createRegistrationInvite().catch((error) => showToast(error.message));
 });
 window.addEventListener("focus", refreshOwnerRegistrations);
+window.addEventListener("focus", refreshServices);
+navigator.serviceWorker?.addEventListener("message", (event) => {
+  if (event.data?.type === "refresh-services") refreshServices();
+});
 elements.logoutButton.addEventListener("click", logout);
 elements.installButton.addEventListener("click", installApp);
 elements.enableNotificationsButton.addEventListener("click", enablePushNotifications);

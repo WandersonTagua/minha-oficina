@@ -1,9 +1,9 @@
-const CACHE_NAME = "minha-oficina-shell-v46";
+const CACHE_NAME = "minha-oficina-shell-v47";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/styles.css?v=46",
-  "/app.js?v=46",
+  "/app.js?v=47",
   "/tv",
   "/tv.html",
   "/tv.css?v=46",
@@ -72,10 +72,15 @@ self.addEventListener("notificationclick", (event) => {
   const url = event.notification.data?.url || "/";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      const existing = clients.find((client) => new URL(client.url).origin === self.location.origin);
+      const target = new URL(url, self.location.origin);
+      const existing = clients.find((client) => {
+        const page = new URL(client.url);
+        return page.origin === target.origin && (page.pathname === target.pathname
+          || (target.pathname === "/" && page.pathname === "/index.html"));
+      });
       if (existing) {
-        existing.focus();
-        return existing.navigate(url);
+        existing.postMessage({ type: "refresh-services" });
+        return existing.focus();
       }
       return self.clients.openWindow(url);
     }),
