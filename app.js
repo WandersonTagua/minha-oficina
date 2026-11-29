@@ -170,9 +170,6 @@ const elements = {
   organizationState: document.querySelector("#organizationState"),
   organizationLogoField: document.querySelector("#organizationLogoField"),
   organizationLogo: document.querySelector("#organizationLogo"),
-  organizationTermsField: document.querySelector("#organizationTermsField"),
-  organizationTermsAccepted: document.querySelector("#organizationTermsAccepted"),
-  organizationTermsBox: document.querySelector("#organizationTermsBox"),
   subscriptionPlanField: document.querySelector("#subscriptionPlanField"),
   subscriptionPlan: document.querySelector("#subscriptionPlan"),
   teamPanels: document.querySelector("#teamPanels"),
@@ -855,10 +852,10 @@ function setupRoleUi() {
   elements.teamRole.querySelector('option[value="manager"]').hidden = role !== "owner";
   elements.topbarEyebrow.textContent =
     role === "owner" ? "GESTÃO DO SITE" : isOperationalRole(role) ? "GESTÃO DA OFICINA" : "PAINEL DO MECÂNICO";
-  elements.teamFormTitle.textContent = role === "owner" ? "Gerar link de cadastro" : "Cadastrar colaborador";
+  elements.teamFormTitle.textContent = role === "owner" ? "Cadastrar gestor" : "Cadastrar colaborador";
   elements.teamFormHelp.textContent =
     role === "owner"
-      ? "O cliente preencherá os dados cadastrais e aguardará sua liberação."
+      ? "Envie um convite ao cliente ou cadastre a oficina e o gestor diretamente."
       : "O colaborador usará o celular para marcar presença.";
   elements.teamSubmitButton.textContent = role === "owner" ? "Cadastrar gestor" : "Cadastrar colaborador";
   elements.teamFormToggleButton.hidden = role === "owner";
@@ -887,8 +884,6 @@ function setOrganizationRegistrationFieldsVisible(visible) {
     elements.organizationStateField,
     elements.organizationLogoField,
     elements.subscriptionPlanField,
-    elements.organizationTermsField,
-    elements.organizationTermsBox,
   ].forEach((field) => {
     if (field) field.hidden = !visible;
   });
@@ -901,19 +896,6 @@ function setTeamFormCollapsed(collapsed) {
   elements.teamFormToggleButton.setAttribute("aria-expanded", String(!collapsed));
 }
 
-function setOwnerInviteMode(active) {
-  const isActive = Boolean(active && state.user?.role === "owner");
-  elements.ownerInviteBox.hidden = !isActive;
-  elements.ownerInviteBox.classList.toggle("is-active", isActive);
-  const formGrid = elements.teamForm.querySelector(".form-grid");
-  formGrid.hidden = isActive;
-  formGrid.querySelectorAll("input, select, textarea").forEach((field) => {
-    field.disabled = isActive;
-  });
-  elements.teamForm.querySelector(".form-footer").hidden = isActive;
-  if (!isActive) elements.inviteLinkBox.hidden = true;
-}
-
 function toggleTeamForm() {
   setTeamFormCollapsed(!elements.teamForm.classList.contains("is-collapsed"));
 }
@@ -921,20 +903,20 @@ function toggleTeamForm() {
 function renderTeam() {
   if (!elements.teamList) return;
   updateTeamLayout();
-  if (!state.team.length) {
-    const emptyText = state.user?.role === "owner"
-      ? "Nenhuma oficina cadastrada ainda."
-      : "Nenhum usuário cadastrado ainda.";
-    elements.teamList.replaceChildren(createElement("p", "tool-card-subtitle", emptyText));
-    renderProfileCollaborators();
-    return;
-  }
   if (state.user?.role === "owner") {
     const pendingCards = (state.registrationInvites || [])
       .filter((invite) => invite.status === "submitted")
       .map(createPendingInviteCard);
     const clientCards = state.team.map(createOwnerClientCard);
-    elements.teamList.replaceChildren(...pendingCards, ...clientCards);
+    const cards = [...pendingCards, ...clientCards];
+    elements.teamList.replaceChildren(...(cards.length
+      ? cards
+      : [createElement("p", "tool-card-subtitle", "Nenhuma oficina cadastrada ainda.")]));
+    return;
+  }
+  if (!state.team.length) {
+    elements.teamList.replaceChildren(createElement("p", "tool-card-subtitle", "Nenhum usuário cadastrado ainda."));
+    renderProfileCollaborators();
     return;
   }
   elements.teamList.replaceChildren(
@@ -974,8 +956,10 @@ function createPendingInviteCard(invite) {
 
   const details = createElement("div", "client-office-details");
   details.append(
+    createElement("span", "", `Razão social: ${submission.organizationLegalName || "Não informada"}`),
     createElement("span", "", `CNPJ: ${formatCnpj(submission.organizationCnpj) || "Não informado"}`),
-    createElement("span", "", `Contato: ${submission.organizationPhone || submission.organizationEmail || "Não informado"}`),
+    createElement("span", "", `Contato: ${[submission.organizationPhone, submission.organizationEmail].filter(Boolean).join(" · ") || "Não informado"}`),
+    createElement("span", "", `Endereço: ${submission.organizationAddress || "Não informado"}`),
     createElement("span", "", `Cidade/UF: ${[submission.organizationCity, submission.organizationState].filter(Boolean).join("/") || "Não informado"}`),
     createElement("span", "", `Enviado em: ${formatDate(invite.submittedAt)}`),
   );
@@ -1005,16 +989,17 @@ function updateTeamLayout() {
   if (!isOwner) state.teamMode = "list";
   const isCreateMode = isOwner && state.teamMode === "create";
   elements.teamForm.hidden = isOwner ? !isCreateMode : false;
-  setOwnerInviteMode(isOwner && isCreateMode);
+  elements.ownerInviteBox.hidden = !isCreateMode;
+  elements.ownerInviteBox.classList.toggle("is-active", isCreateMode);
   elements.teamPanels.hidden = isOwner ? isCreateMode : false;
   elements.teamPanels.classList.toggle("owner-client-mode", isOwner);
   elements.managerAttendancePanel.hidden = isOwner;
   elements.teamTitle.textContent = isOwner
-    ? isCreateMode ? "Gerar link de cadastro" : "Clientes/Oficinas"
+    ? isCreateMode ? "Cadastrar gestor" : "Clientes/Oficinas"
     : "Colaboradores e fila";
   elements.teamSubtitle.textContent = isOwner
     ? isCreateMode
-      ? "Envie o link para o cliente preencher os dados da oficina e aceitar os termos."
+      ? "Escolha como cadastrar a oficina e seu gestor."
       : "Gerencie oficinas, planos de assinatura e acesso dos gestores."
     : "Cadastre colaboradores e acompanhe a ordem de chegada.";
   elements.teamListTitle.textContent = isOwner ? "Gestores cadastrados" : "Colaboradores cadastrados";
@@ -2064,10 +2049,6 @@ function showSection(sectionName) {
 async function submitTeam(event) {
   event.preventDefault();
   try {
-    if (state.user.role === "owner" && state.teamMode === "create") {
-      await createRegistrationInvite();
-      return;
-    }
     const isOwner = state.user.role === "owner";
     if (isOwner && !elements.organizationName.value.trim()) {
       showToast("Informe o nome fantasia da oficina.");
@@ -2089,10 +2070,6 @@ async function submitTeam(event) {
       showToast("Informe endereço, cidade e UF da oficina.");
       return;
     }
-    if (isOwner && !elements.organizationTermsAccepted.checked) {
-      showToast("Aceite os termos de uso para cadastrar a oficina.");
-      return;
-    }
     const logoFile = isOwner ? elements.organizationLogo.files[0] : null;
     const body = {
       name: elements.teamName.value.trim(),
@@ -2107,7 +2084,6 @@ async function submitTeam(event) {
       organizationAddress: elements.organizationAddress.value.trim(),
       organizationCity: elements.organizationCity.value.trim(),
       organizationState: elements.organizationState.value.trim().toLocaleUpperCase("pt-BR"),
-      organizationTermsAccepted: elements.organizationTermsAccepted.checked,
       plan: elements.subscriptionPlan.value,
     };
     if (logoFile) body.organizationLogo = await compressImage(logoFile);
@@ -2137,8 +2113,21 @@ async function createRegistrationInvite() {
   const link = data.link || `${window.location.origin}/cadastro/${data.invite.token}`;
   elements.generatedInviteLink.value = link;
   elements.inviteLinkBox.hidden = false;
-  elements.teamSavedMessage.textContent = "Link gerado. Envie para o cliente preencher o cadastro.";
-  setTimeout(() => (elements.teamSavedMessage.textContent = ""), 3600);
+  showToast("Link gerado. Envie para o cliente preencher o cadastro.");
+}
+
+async function refreshOwnerRegistrations() {
+  const owner = state.user;
+  if (owner?.role !== "owner" || state.teamMode !== "list" || !elements.teamSection.classList.contains("active")) return;
+  try {
+    const team = await api("/api/team", { cache: "no-store" });
+    if (state.user !== owner) return;
+    state.team = team.users;
+    state.registrationInvites = team.invites;
+    renderTeam();
+  } catch (error) {
+    showToast(error.message);
+  }
 }
 
 async function copyInviteLink() {
@@ -2567,6 +2556,7 @@ document.querySelectorAll(".nav-item").forEach((button) => {
       state.teamMode = button.dataset.teamMode;
     }
     showSection(button.dataset.section);
+    if (button.dataset.section === "team") refreshOwnerRegistrations();
   });
 });
 document.querySelector("#mobileMenu").addEventListener("click", () => elements.sidebar.classList.toggle("open"));
@@ -2605,6 +2595,10 @@ elements.useWorkshopLocationButton.addEventListener("click", useWorkshopCurrentL
 elements.loginForm.addEventListener("submit", submitLogin);
 elements.inviteRegisterForm.addEventListener("submit", submitInviteRegistration);
 elements.copyInviteLinkButton.addEventListener("click", copyInviteLink);
+document.querySelector("#generateInviteLinkButton").addEventListener("click", () => {
+  createRegistrationInvite().catch((error) => showToast(error.message));
+});
+window.addEventListener("focus", refreshOwnerRegistrations);
 elements.logoutButton.addEventListener("click", logout);
 elements.installButton.addEventListener("click", installApp);
 elements.enableNotificationsButton.addEventListener("click", enablePushNotifications);

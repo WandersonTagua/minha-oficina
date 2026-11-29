@@ -1528,6 +1528,7 @@ async function handleApi(request, response, pathname) {
 
   const inviteSubmitMatch = pathname.match(/^\/api\/registration-invites\/([^/]+)\/submit$/);
   if (request.method === "POST" && inviteSubmitMatch) {
+    const body = await readJsonBody(request);
     const store = readStore();
     const token = sanitizeText(decodeURIComponent(inviteSubmitMatch[1]), 120);
     const invite = (store.registrationInvites || []).find((item) => item.token === token);
@@ -1535,7 +1536,7 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 404, { error: "Link inválido, expirado ou já utilizado." });
       return;
     }
-    const submission = cleanRegistrationSubmission(await readJsonBody(request));
+    const submission = cleanRegistrationSubmission(body);
     if (submission.managerName.length < 2 || !submission.managerEmail.includes("@") || submission.passwordLength < 8) {
       sendJson(response, 400, { error: "Informe nome, e-mail válido e senha com pelo menos 8 caracteres." });
       return;
@@ -1556,7 +1557,7 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 400, { error: "Informe endereço, cidade e UF da oficina." });
       return;
     }
-    if (!submission.organizationTermsAccepted) {
+    if (body.organizationTermsAccepted !== true) {
       sendJson(response, 400, { error: "Aceite os termos de uso para enviar o cadastro." });
       return;
     }
@@ -1822,12 +1823,13 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 403, { error: "Apenas o dono do site pode aprovar cadastros." });
       return;
     }
+    const body = await readJsonBody(request);
+    context.store = readStore();
     const invite = (context.store.registrationInvites || []).find((item) => item.id === inviteApproveMatch[1]);
     if (!invite || invite.status !== "submitted" || !invite.submission) {
       sendJson(response, 404, { error: "Cadastro pendente não encontrado." });
       return;
     }
-    const body = await readJsonBody(request);
     const action = sanitizeText(body.action, 20);
     if (action === "reject") {
       invite.status = "rejected";
@@ -1890,6 +1892,7 @@ async function handleApi(request, response, pathname) {
   if (request.method === "POST" && pathname === "/api/team") {
     if (!ensureTeamAccess(context.user, response)) return;
     const body = await readJsonBody(request);
+    context.store = readStore();
     const name = sanitizeText(body.name, 100);
     const email = normalizeEmail(body.email);
     const password = String(body.password || "");
@@ -1937,10 +1940,6 @@ async function handleApi(request, response, pathname) {
         sendJson(response, 409, { error: "Já existe uma oficina cadastrada com este CNPJ." });
         return;
       }
-      if (!body.organizationTermsAccepted) {
-        sendJson(response, 400, { error: "Aceite os termos de uso para cadastrar a oficina." });
-        return;
-      }
       const organization = createOrganizationWithPlan(context.store, organizationName, body.plan, {
         legalName,
         cnpj: organizationCnpj,
@@ -1950,7 +1949,6 @@ async function handleApi(request, response, pathname) {
         city,
         state,
         logo: body.organizationLogo,
-        termsAccepted: true,
       });
       organizationId = organization.id;
       profile = { shop: organization.name };

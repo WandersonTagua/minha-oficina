@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=33" />
+    <link rel="stylesheet" href="/styles.css?v=35" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -87,11 +87,11 @@
               </label>
               <label class="field">
                 <span>E-mail de acesso</span>
-                <input id="inviteManagerEmail" type="email" placeholder="gestor@oficina.com" required />
+                <input id="inviteManagerEmail" type="email" autocomplete="section-convite email" placeholder="gestor@oficina.com" required />
               </label>
               <label class="field field-wide">
                 <span>Senha de acesso</span>
-                <input id="inviteManagerPassword" type="password" minlength="8" placeholder="Mínimo de 8 caracteres" required />
+                <input id="inviteManagerPassword" type="password" autocomplete="section-convite new-password" minlength="8" placeholder="Mínimo de 8 caracteres" required />
               </label>
               <label class="field">
                 <span>Nome fantasia / oficina</span>
@@ -630,7 +630,7 @@
               <p id="teamSubtitle">Cadastre usuários e acompanhe a ordem de chegada.</p>
             </div>
 
-            <form class="profile-form card" id="teamForm">
+            <form class="profile-form card" id="teamForm" autocomplete="off">
               <div class="tv-form-header">
                 <div>
                   <h3 id="teamFormTitle">Novo usuário</h3>
@@ -640,11 +640,12 @@
               </div>
               <div class="owner-invite-box" id="ownerInviteBox" hidden>
                 <p>Gere um link seguro e envie para o cliente preencher CNPJ, dados cadastrais, logo e aceite dos termos.</p>
-                <button class="button button-primary" type="submit">Gerar link de cadastro</button>
+                <button class="button button-primary" id="generateInviteLinkButton" type="button">Gerar link de cadastro</button>
                 <div class="invite-link-box" id="inviteLinkBox" hidden>
                   <input id="generatedInviteLink" type="text" readonly />
                   <button class="button button-secondary" id="copyInviteLinkButton" type="button">Copiar link</button>
                 </div>
+                <h4>Cadastrar diretamente</h4>
               </div>
 
               <div class="form-grid">
@@ -654,11 +655,11 @@
                 </label>
                 <label class="field">
                   <span>E-mail</span>
-                  <input id="teamEmail" type="email" placeholder="email@oficina.com" required />
+                  <input id="teamEmail" type="email" autocomplete="off" placeholder="email@oficina.com" required />
                 </label>
                 <label class="field">
                   <span>Senha inicial</span>
-                  <input id="teamPassword" type="password" minlength="8" placeholder="Mínimo de 8 caracteres" required />
+                  <input id="teamPassword" type="password" autocomplete="section-novo-colaborador new-password" minlength="8" placeholder="Mínimo de 8 caracteres" required />
                 </label>
                 <label class="field" id="teamRoleField">
                   <span>Função</span>
@@ -711,29 +712,6 @@
                     <option value="annual">Anual</option>
                   </select>
                 </label>
-                <label class="checkbox-field field-wide" id="organizationTermsField">
-                  <input id="organizationTermsAccepted" type="checkbox" />
-                  <span>Li e aceito os termos de uso e tratamento de dados da plataforma.</span>
-                  <small>O gestor será responsável pelo uso correto do sistema, pelas informações cadastradas e pela orientação dos colaboradores.</small>
-                </label>
-                <details class="terms-box field-wide" id="organizationTermsBox">
-                  <summary>Ver termos de uso resumidos</summary>
-                  <p>
-                    A Minha Oficina é uma plataforma de gestão de pátio, fila, serviços e inventário. O gestor da oficina
-                    declara que possui autorização para cadastrar dados da empresa e colaboradores, comprometendo-se a usar
-                    o sistema para fins profissionais e lícitos.
-                  </p>
-                  <p>
-                    Os dados pessoais serão tratados para autenticação, controle de presença, despacho de serviços,
-                    histórico operacional, notificações e suporte da assinatura, observando princípios da LGPD como
-                    finalidade, necessidade, segurança, transparência e correção dos dados.
-                  </p>
-                  <p>
-                    O gestor deve manter CNPJ e dados cadastrais atualizados, proteger as credenciais de acesso e solicitar
-                    correções ou exclusões quando necessário. Fotos, placas, quilometragem e registros de serviço devem ser
-                    usados apenas para documentação da ordem de serviço da oficina.
-                  </p>
-                </details>
               </div>
 
               <div class="form-footer">
@@ -907,6 +885,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=34"></script>
+    <script src="/app.js?v=35"></script>
   </body>
 </html>

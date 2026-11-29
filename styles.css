@@ -1855,6 +1855,17 @@ select {
   line-height: 1.55;
 }
 
+.owner-invite-box h4 {
+  margin: 8px 0 0;
+  border-top: 1px solid var(--slate-200);
+  padding-top: 16px;
+}
+
+.invite-link-box[hidden],
+.team-panels[hidden] {
+  display: none;
+}
+
 .invite-link-box {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
