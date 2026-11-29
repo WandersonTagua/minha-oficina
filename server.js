@@ -404,25 +404,31 @@ function normalizeSubscription(subscription) {
 }
 
 async function sendPushToUser(store, userId, payload) {
-  configureWebPush(store);
   const subscriptions = store.push?.subscriptions || [];
   const targets = subscriptions.filter((item) => item.userId === userId);
-  if (!targets.length) return;
+  if (!targets.length) return false;
+  configureWebPush(store);
   const message = JSON.stringify(payload);
   const failedEndpoints = new Set();
-  await Promise.all(
+  const results = await Promise.all(
     targets.map(async (item) => {
       try {
         await webPush.sendNotification(item.subscription, message);
+        return true;
       } catch (error) {
         if ([400, 403, 404, 410].includes(error.statusCode)) failedEndpoints.add(item.subscription.endpoint);
+        return false;
       }
     }),
   );
   if (failedEndpoints.size) {
-    store.push.subscriptions = subscriptions.filter((item) => !failedEndpoints.has(item.subscription.endpoint));
-    writeStore(store);
+    const currentStore = readStore();
+    currentStore.push.subscriptions = currentStore.push.subscriptions.filter(
+      (item) => item.userId !== userId || !failedEndpoints.has(item.subscription.endpoint),
+    );
+    writeStore(currentStore);
   }
+  return results.includes(true);
 }
 
 function normalizeEmail(value) {
@@ -1100,11 +1106,12 @@ function publicService(service) {
     pausedAt: service.pausedAt || "",
     pausedFromStatus: service.pausedFromStatus || "",
     approvalPausedAt: service.approvalPausedAt || "",
+    approvedAt: service.approvedAt || "",
   };
 }
 
 function activeServiceStatuses() {
-  return ["pending", "running", "paused", "approval_paused"];
+  return ["pending", "running", "paused", "approval_paused", "approval_granted"];
 }
 
 function servicesPayload(store, user) {
@@ -2450,7 +2457,7 @@ async function handleApi(request, response, pathname) {
     }
 
     if (request.method === "POST" && action === "resume") {
-      if (context.user.id !== service.mechanicId || !["paused", "approval_paused"].includes(service.status)) {
+      if (context.user.id !== service.mechanicId || !["paused", "approval_granted"].includes(service.status)) {
         sendJson(response, 403, { error: "Este serviço não pode ser retomado agora." });
         return;
       }
@@ -2458,7 +2465,7 @@ async function handleApi(request, response, pathname) {
         sendJson(response, 409, { error: "Marque presença para retomar este serviço." });
         return;
       }
-      service.status = service.pausedFromStatus || "running";
+      service.status = service.status === "approval_granted" ? "running" : service.pausedFromStatus || "running";
       service.resumedAt = new Date().toISOString();
       service.timeLog ||= {};
       service.timeLog.lastResumedAt = service.resumedAt;
@@ -2531,6 +2538,31 @@ async function handleApi(request, response, pathname) {
       service.timeLog.returnedToQueueAt = new Date().toISOString();
       writeStore(context.store);
       sendJson(response, 200, servicesPayload(context.store, context.user));
+      return;
+    }
+
+    if (request.method === "POST" && action === "approve") {
+      if (!canOperateYard(context.user) || service.managerId !== context.user.id) {
+        sendJson(response, 403, { error: "Apenas quem despachou o serviço pode registrar a aprovação." });
+        return;
+      }
+      if (service.status !== "approval_paused") {
+        sendJson(response, 409, { error: "O serviço precisa estar aguardando aprovação." });
+        return;
+      }
+      service.status = "approval_granted";
+      service.approvedAt = new Date().toISOString();
+      service.timeLog ||= {};
+      service.timeLog.approvedAt = service.approvedAt;
+      writeStore(context.store);
+      const notificationSent = await sendPushToUser(context.store, service.mechanicId, {
+        title: "Serviço aprovado pelo cliente",
+        body: `${service.title}. Abra o Minha Oficina para retomar.`,
+        url: "/",
+        serviceId: service.id,
+        alert: true,
+      }).catch(() => false);
+      sendJson(response, 200, { ...servicesPayload(readStore(), context.user), notificationSent });
       return;
     }
   }

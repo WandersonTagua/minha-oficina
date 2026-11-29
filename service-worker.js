@@ -1,9 +1,9 @@
-const CACHE_NAME = "minha-oficina-shell-v39";
+const CACHE_NAME = "minha-oficina-shell-v40";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/styles.css?v=38",
-  "/app.js?v=39",
+  "/app.js?v=40",
   "/tv",
   "/tv.html",
   "/tv.css",
@@ -61,6 +61,7 @@ self.addEventListener("push", (event) => {
       serviceId: data.serviceId || "",
     },
   };
+  if (data.alert === true) options.silent = false;
   event.waitUntil(self.registration.showNotification(title, options));
 });
 

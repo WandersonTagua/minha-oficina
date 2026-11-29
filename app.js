@@ -1246,6 +1246,7 @@ function serviceStatusLabel(status) {
     running: "Em execução",
     paused: "Pausado",
     approval_paused: "Pausado para aprovação",
+    approval_granted: "Aprovado pelo cliente",
     rejected: "Rejeitado",
     finished: "Finalizado",
   };
@@ -1331,6 +1332,9 @@ function createServiceSummary(service) {
   if (service.acceptance?.vehicleOwnerName) {
     item.append(createElement("small", "service-meta", `Proprietário: ${service.acceptance.vehicleOwnerName}`));
   }
+  if (service.approvedAt) {
+    item.append(createElement("small", "service-meta", `Última aprovação em ${formatDateTime(service.approvedAt)}`));
+  }
   if (service.vehicle?.brand || service.vehicle?.model || service.vehicle?.year || service.vehicle?.color) {
     item.append(createElement("small", "service-meta", [
       service.vehicle.brand,
@@ -1395,7 +1399,16 @@ function renderActiveServices() {
     );
     return;
   }
-  elements.activeServicesList.replaceChildren(...services.map(createServiceSummary));
+  elements.activeServicesList.replaceChildren(...services.map((service) => {
+    const card = createServiceSummary(service);
+    if (service.status === "approval_paused" && service.managerId === state.user?.id) {
+      const button = createElement("button", "button button-primary", "Aprovado");
+      button.type = "button";
+      button.addEventListener("click", () => approveService(service.id, button));
+      card.append(button);
+    }
+    return card;
+  }));
 }
 
 function normalizePlate(value) {
@@ -1515,6 +1528,10 @@ function createRunningServiceCard(service) {
   }
   if (service.status === "approval_paused") {
     card.append(createElement("p", "", "Serviço pausado aguardando aprovação. Você voltou para o fim da fila."));
+    return card;
+  }
+  if (service.status === "approval_granted") {
+    card.append(createElement("p", "", "O cliente aprovou o serviço. Retome quando estiver pronto."));
     card.append(createResumeServiceActions(service));
     return card;
   }
@@ -2513,6 +2530,21 @@ async function pauseServiceForApproval(serviceId) {
     renderServices({ forceEmployee: true });
     showToast("Serviço pausado para aprovação. Você voltou para o fim da fila.");
   } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function approveService(serviceId, button) {
+  button.disabled = true;
+  try {
+    const services = await api(`/api/services/${serviceId}/approve`, { method: "POST" });
+    setServicesFromPayload(services);
+    renderServices();
+    showToast(services.notificationSent
+      ? "Aprovação registrada. Notificação enviada ao mecânico."
+      : "Aprovação registrada. Não foi possível enviar a notificação ao mecânico.");
+  } catch (error) {
+    button.disabled = false;
     showToast(error.message);
   }
 }

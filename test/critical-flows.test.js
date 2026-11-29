@@ -321,6 +321,50 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(accepted.body.mine[0].vehicle.vehicleOwnerName, undefined);
   });
 
+  await context.test("responsável pelo despacho aprova e notifica o mecânico", async (approvalTest) => {
+    const push = approvalTest.mock.method(require("web-push"), "sendNotification", async () => {});
+    const endpoint = "https://push.example.com/mechanic";
+    const subscribed = await request(baseUrl, "/api/push/subscribe", {
+      method: "POST",
+      cookie: mechanicCookie,
+      body: { endpoint, keys: { p256dh: "public-key", auth: "test-auth" } },
+    });
+    assert.equal(subscribed.response.status, 200);
+
+    const serviceAction = (action, cookie) => request(baseUrl, `/api/services/${serviceId}/${action}`, {
+      method: "POST",
+      cookie,
+    });
+    const paused = await serviceAction("pause-approval", mechanicCookie);
+    assert.equal(paused.response.status, 200);
+    assert.equal(paused.body.mine[0].status, "approval_paused");
+    assert.equal((await serviceAction("resume", mechanicCookie)).response.status, 403);
+    assert.equal((await serviceAction("approve", mechanicCookie)).response.status, 403);
+
+    const approved = await serviceAction("approve", managerCookie);
+    assert.equal(approved.response.status, 200);
+    assert.equal(approved.body.notificationSent, true);
+    const service = approved.body.active.find((item) => item.id === serviceId);
+    assert.equal(service.status, "approval_granted");
+    assert.equal(service.timeLog.approvedAt, service.approvedAt);
+    assert.ok(service.approvedAt);
+    assert.equal(push.mock.calls.length, 1);
+    const [subscription, message] = push.mock.calls[0].arguments;
+    assert.equal(subscription.endpoint, endpoint);
+    assert.deepEqual(JSON.parse(message), {
+      title: "Serviço aprovado pelo cliente",
+      body: "Diagnóstico eletrônico. Abra o Minha Oficina para retomar.",
+      url: "/",
+      serviceId,
+      alert: true,
+    });
+    assert.equal((await serviceAction("approve", managerCookie)).response.status, 409);
+    assert.equal(push.mock.calls.length, 1);
+    const resumed = await serviceAction("resume", mechanicCookie);
+    assert.equal(resumed.response.status, 200);
+    assert.equal(resumed.body.mine[0].status, "running");
+  });
+
   await context.test("usuário troca a própria senha", async () => {
     const wrong = await request(baseUrl, "/api/auth/change-password", {
       method: "POST",
