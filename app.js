@@ -939,7 +939,7 @@ function setupRoleUi() {
     const managerSections = role === "manager"
       ? ["home", "inventory", "profile", "tv", "team", "security"]
       : ["home", "inventory", "profile", "tv", "security"];
-    const employeeSections = ["inventory", "attendance", "serviceHistory", "security"];
+    const employeeSections = ["inventory", "attendance", "serviceHistory", "autonomousSales", "security"];
     const ownerSections = ["team", "security", "mechanicalTom"];
     const visible =
       (role === "owner" && ownerSections.includes(section)) ||
@@ -1707,39 +1707,38 @@ function createRunningServiceCard(service) {
   }
   appendServiceUpdates(card, service);
   card.append(createServiceUpdateForm(service));
-  if (state.user?.role === "autonomous") {
+  const autonomous = state.user?.role === "autonomous";
+  if (autonomous) {
     if (service.platePhoto) card.append(createServicePhotoToggle(service.platePhoto, "Ver foto da placa"));
     card.append(createWhatsAppShare(service));
-    const finishForm = createElement("form", "service-response-form");
-    finishForm.innerHTML = `
-      <label class="field"><span>Valor cobrado (R$, opcional)</span>
-        <input name="chargedAmount" type="text" inputmode="decimal" maxlength="12" placeholder="Ex.: 150,00" />
-      </label>
-      <button class="button button-primary" type="submit">Encerrar serviço</button>
-    `;
-    finishForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const button = finishForm.querySelector("button");
-      if (button.disabled) return;
-      button.disabled = true;
-      try {
-        await finishService(service.id, finishForm.elements.chargedAmount.value.trim());
-      } finally {
-        button.disabled = false;
-      }
-    });
-    card.append(finishForm);
-    return card;
   }
-  const finishButton = createElement("button", "button button-primary", "Encerrar serviço");
-  finishButton.type = "button";
-  finishButton.addEventListener("click", () => finishService(service.id));
-  const approvalPauseButton = createElement("button", "button button-secondary", "Pausa para aprovação");
-  approvalPauseButton.type = "button";
-  approvalPauseButton.addEventListener("click", () => pauseServiceForApproval(service.id));
-  const actions = createElement("div", "service-actions");
-  actions.append(finishButton, approvalPauseButton);
-  card.append(actions);
+  const finishForm = createElement("form", "service-response-form");
+  finishForm.innerHTML = `
+    <label class="field"><span>Valor cobrado (R$, opcional)</span>
+      <input name="chargedAmount" type="text" inputmode="decimal" maxlength="12" placeholder="Ex.: 150,00" />
+    </label>
+    <div class="service-actions">
+      <button class="button button-primary" type="submit">Encerrar serviço</button>
+    </div>
+  `;
+  finishForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.submitter;
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await finishService(service.id, finishForm.elements.chargedAmount.value.trim());
+    } finally {
+      button.disabled = false;
+    }
+  });
+  if (!autonomous) {
+    const approvalPauseButton = createElement("button", "button button-secondary", "Pausa para aprovação");
+    approvalPauseButton.type = "button";
+    approvalPauseButton.addEventListener("click", () => pauseServiceForApproval(service.id));
+    finishForm.querySelector(".service-actions").append(approvalPauseButton);
+  }
+  card.append(finishForm);
   return card;
 }
 
@@ -2876,7 +2875,7 @@ async function finishService(serviceId, chargedAmount) {
   try {
     const services = await api(`/api/services/${serviceId}/finish`, {
       method: "POST",
-      body: chargedAmount === undefined ? undefined : JSON.stringify({ chargedAmount }),
+      body: JSON.stringify({ chargedAmount }),
     });
     setServicesFromPayload(services);
     const autonomous = state.user?.role === "autonomous";

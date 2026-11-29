@@ -1105,7 +1105,7 @@ function publicAttendance(entry) {
   };
 }
 
-function publicService(service) {
+function publicService(service, includeChargedAmount = false) {
   const acceptance = service.acceptance || {};
   return {
     id: service.id,
@@ -1141,7 +1141,7 @@ function publicService(service) {
     pausedFromStatus: service.pausedFromStatus || "",
     approvalPausedAt: service.approvalPausedAt || "",
     approvedAt: service.approvedAt || "",
-    ...(service.autonomous ? { chargedAmountCents: service.chargedAmountCents ?? null } : {}),
+    ...(includeChargedAmount ? { chargedAmountCents: service.chargedAmountCents ?? null } : {}),
   };
 }
 
@@ -1160,11 +1160,11 @@ function servicesPayload(store, user) {
       active: services
         .filter((service) => activeServiceStatuses().includes(service.status))
         .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
-        .map(publicService),
+        .map((service) => publicService(service)),
       all: services
         .filter((service) => service.plate)
         .sort((a, b) => new Date(b.finishedAt || b.rejectedAt || b.acceptedAt || b.createdAt) - new Date(a.finishedAt || a.rejectedAt || a.acceptedAt || a.createdAt))
-        .map(publicService),
+        .map((service) => publicService(service)),
     };
   }
   if (["employee", "autonomous"].includes(user.role)) {
@@ -1172,11 +1172,11 @@ function servicesPayload(store, user) {
       mine: services
         .filter((service) => service.mechanicId === user.id && activeServiceStatuses().includes(service.status))
         .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
-        .map(publicService),
+        .map((service) => publicService(service, true)),
       history: services
         .filter((service) => service.mechanicId === user.id && ["finished", "rejected"].includes(service.status))
         .sort((a, b) => new Date(b.finishedAt || b.rejectedAt || b.createdAt) - new Date(a.finishedAt || a.rejectedAt || a.createdAt))
-        .map(publicService),
+        .map((service) => publicService(service, true)),
     };
   }
   return { availableMechanics: [], active: [], mine: [], history: [] };
@@ -2470,8 +2470,8 @@ async function handleApi(request, response, pathname) {
   }
 
   if (request.method === "GET" && pathname === "/api/services/sales") {
-    if (context.user.role !== "autonomous") {
-      sendJson(response, 403, { error: "Consulta disponível para mecânicos autônomos." });
+    if (!["autonomous", "employee"].includes(context.user.role)) {
+      sendJson(response, 403, { error: "Consulta disponível para mecânicos." });
       return;
     }
     const params = new URL(request.url, `http://${request.headers.host}`).searchParams;
@@ -2485,7 +2485,11 @@ async function handleApi(request, response, pathname) {
     let totalCents = 0;
     let withoutAmount = 0;
     for (const service of context.store.services) {
-      if (!service.autonomous || service.mechanicId !== context.user.id || service.status !== "finished") continue;
+      if (service.mechanicId !== context.user.id || service.status !== "finished") continue;
+      const sameScope = context.user.role === "autonomous"
+        ? service.autonomous === true
+        : !service.autonomous && service.organizationId === context.user.organizationId;
+      if (!sameScope) continue;
       const finishedAt = Date.parse(service.finishedAt);
       if (!Number.isFinite(finishedAt)) continue;
       const date = salesDateFormatter.format(finishedAt);
@@ -2598,9 +2602,9 @@ async function handleApi(request, response, pathname) {
 
   if (pathname.startsWith("/api/services/")) {
     const [, , , id, action] = pathname.split("/");
-    const isAutonomousFinish = request.method === "POST" && action === "finish" && context.user.role === "autonomous";
-    const finishBody = isAutonomousFinish ? await readJsonBody(request) : null;
-    if (isAutonomousFinish) context.store = await readStore();
+    const isFinish = request.method === "POST" && action === "finish";
+    const finishBody = isFinish ? await readJsonBody(request) : null;
+    if (isFinish) context.store = await readStore();
     const service = (context.store.services || []).find((item) => item.id === id);
     if (!service || (service.autonomous
       ? context.user.role !== "autonomous" || service.mechanicId !== context.user.id
@@ -2699,7 +2703,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
 
-    if (request.method === "POST" && action === "finish") {
+    if (isFinish) {
       if (service.status === "paused") {
         sendJson(response, 409, { error: "Marque presença para retomar este serviço antes de finalizar." });
         return;
@@ -2712,15 +2716,13 @@ async function handleApi(request, response, pathname) {
         sendJson(response, 403, { error: "Este serviÃ§o nÃ£o pode ser finalizado por este usuÃ¡rio." });
         return;
       }
-      if (service.autonomous) {
-        const amount = String(finishBody?.chargedAmount ?? "").trim();
-        const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(amount);
-        if (amount && !match) {
-          sendJson(response, 400, { error: "Informe um valor válido, como 150,00." });
-          return;
-        }
-        service.chargedAmountCents = match ? Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0")) : null;
+      const amount = String(finishBody?.chargedAmount ?? "").trim();
+      const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(amount);
+      if (amount && !match) {
+        sendJson(response, 400, { error: "Informe um valor válido, como 150,00." });
+        return;
       }
+      service.chargedAmountCents = match ? Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0")) : null;
       service.status = "finished";
       service.finishedAt = new Date().toISOString();
       service.timeLog ||= {};

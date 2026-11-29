@@ -408,6 +408,27 @@ test("fluxos críticos da oficina", async (context) => {
     assert.doesNotMatch(JSON.stringify(backup.body), /passwordHash|passwordSalt|privateKey|p256dh/);
   });
 
+  await context.test("mecânico da oficina registra o valor e consulta os próprios serviços vendidos", async () => {
+    const finish = (chargedAmount) => request(baseUrl, `/api/services/${serviceId}/finish`, {
+      method: "POST", cookie: mechanicCookie, body: { chargedAmount },
+    });
+    assert.equal((await finish("-1,00")).response.status, 400);
+    const finished = await finish("120,50");
+    assert.equal(finished.response.status, 200);
+    const order = finished.body.history.find((service) => service.id === serviceId);
+    assert.equal(order.chargedAmountCents, 12050);
+    const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date(order.finishedAt));
+    const route = `/api/services/sales?from=${date}&to=${date}`;
+    const report = await request(baseUrl, route, { cookie: mechanicCookie });
+    assert.equal(report.body.totalCents, 12050);
+    assert.deepEqual(report.body.services.map((service) => service.id), [serviceId]);
+    assert.equal((await request(baseUrl, route, { cookie: managerCookie })).response.status, 403);
+    const colleague = await login(baseUrl, "henrique@mecanico.teste", "12345678");
+    assert.equal((await request(baseUrl, route, { cookie: colleague.cookie })).body.totalCents, 0);
+    const shopServices = await request(baseUrl, "/api/services", { cookie: managerCookie });
+    assert.equal(shopServices.body.all.find((service) => service.id === serviceId).chargedAmountCents, undefined);
+  });
+
   await context.test("Mechanical Tom libera cadastro e mantém ordens isoladas por autônomo", async () => {
     const route = "/api/mechanical-tom/applications";
     const password = "senha-autonomo-teste";
