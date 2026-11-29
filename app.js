@@ -1761,6 +1761,31 @@ function createRunningServiceCard(service) {
   return card;
 }
 
+function normalizeServiceDescription(value) {
+  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("pt-BR").replace(/\s+/g, " ").trim();
+}
+
+function findPastServiceItems(query) {
+  const search = normalizeServiceDescription(query);
+  if (search.length < 2) return [];
+  const matches = new Map();
+  for (const order of state.services.history) {
+    if (order.status !== "finished") continue;
+    const items = order.serviceItems?.length
+      ? [...order.serviceItems].reverse()
+      : [{ description: order.title, amountCents: order.chargedAmountCents }];
+    for (const item of items) {
+      if (!item.description || !Number.isSafeInteger(item.amountCents)) continue;
+      const key = normalizeServiceDescription(item.description);
+      if (key === "atendimento" || !key.includes(search) || matches.has(key)) continue;
+      matches.set(key, item);
+      if (matches.size === 5) return [...matches.values()];
+    }
+  }
+  return [...matches.values()];
+}
+
 function createAutonomousFinishForm(service) {
   const wrapper = document.createElement("div");
   wrapper.dataset.autonomousFinish = "";
@@ -1776,6 +1801,7 @@ function createAutonomousFinishForm(service) {
     <div data-service-items></div>
     <button class="button button-secondary" type="button" data-add-service-item>Adicionar outro serviço</button>
     <p aria-live="polite" data-service-total></p>
+    <p class="service-finish-warning">Confira se o valor e o serviço estão corretos antes de encerrar.</p>
     <button class="button button-primary" type="submit">Salvar e encerrar</button>
   `;
   const rows = form.querySelector("[data-service-items]");
@@ -1802,10 +1828,34 @@ function createAutonomousFinishForm(service) {
         <input name="amount" type="text" inputmode="decimal" maxlength="12" pattern="[0-9]{1,9}([.,][0-9]{1,2})?"
           placeholder="Ex.: 150,00" required />
       </label>
+      <div class="field-wide" data-past-service-items hidden></div>
       <button class="button button-secondary field-wide" type="button" data-remove-service-item>Remover item</button>
     `;
     const input = row.querySelector('[name="description"]');
+    const amount = row.querySelector('[name="amount"]');
+    const suggestions = row.querySelector("[data-past-service-items]");
+    suggestions.setAttribute("role", "group");
+    suggestions.setAttribute("aria-label", "Sugestões de serviços anteriores");
     input.defaultValue = description;
+    const showSuggestions = () => {
+      const matches = findPastServiceItems(input.value);
+      suggestions.replaceChildren();
+      suggestions.hidden = !matches.length;
+      for (const item of matches) {
+        const button = createElement("button", "button button-secondary", `${item.description} · ${formatCurrency(item.amountCents / 100)}`);
+        button.type = "button";
+        button.addEventListener("click", () => {
+          input.value = item.description;
+          amount.value = (item.amountCents / 100).toFixed(2).replace(".", ",");
+          suggestions.hidden = true;
+          updateTotal();
+          amount.focus();
+        });
+        suggestions.append(button);
+      }
+    };
+    input.addEventListener("input", showSuggestions);
+    input.addEventListener("focus", showSuggestions);
     row.querySelector("[data-remove-service-item]").addEventListener("click", () => {
       if (rows.children.length === 1) return;
       row.remove();

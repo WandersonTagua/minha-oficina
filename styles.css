@@ -873,6 +873,12 @@ select {
   font-size: 10px;
 }
 
+.service-item p.service-finish-warning {
+  color: #9b2424;
+  font-size: 0.875rem;
+  margin: 0;
+}
+
 .service-item p {
   margin: 10px 0 0;
   color: var(--slate-600);
