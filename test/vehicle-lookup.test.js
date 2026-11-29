@@ -1,0 +1,80 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+test("consulta agrupada retorna a ficha técnica e não grava homologação", async (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "minha-oficina-vehicle-"));
+  const dataFile = path.join(directory, "store.json");
+  const calls = [];
+  const technicalDetails = {
+    marcaDetalhes: { nome: "Marca Exemplo" },
+    modeloDetalhes: { sintetico: "Modelo Exemplo" },
+    ano_modelo: 2026,
+    cor: "Prata",
+    cilindradas: 1600,
+    observacoes: ["Dado complementar"],
+  };
+  const provider = http.createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const query = JSON.parse(body);
+    calls.push({ body: query, method: request.method, auth: request.headers.authorization });
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({
+      homolog: query.placa === "ABC2D34",
+      "veicular-agrupados": { "agregados-propria": { data: { dados: technicalDetails } } },
+    }));
+  });
+  const start = async (server) => {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    context.after(() => new Promise((resolve) => server.close(resolve)));
+    return `http://127.0.0.1:${server.address().port}`;
+  };
+  context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  process.env.DATA_FILE = dataFile;
+  process.env.MEDIA_DIR = path.join(directory, "media");
+  process.env.VEHICLE_API_PROVIDER = "apibrasil-agrupados";
+  process.env.VEHICLE_API_URL = await start(provider);
+  process.env.VEHICLE_API_KEY = "credencial-ficticia";
+  process.env.VEHICLE_API_HOMOLOG = "false";
+  process.env.DEV_SEED_ENABLED = "false";
+  process.env.OWNER_SETUP_KEY = "chave-ficticia-com-mais-de-32-caracteres";
+  const base = await start(require("../server").server);
+  const setup = await fetch(base + "/api/auth/owner-setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Dono Teste", email: "dono@example.com", password: "senha-ficticia-de-teste",
+      key: process.env.OWNER_SETUP_KEY,
+    }),
+  });
+  assert.equal(setup.status, 201);
+  const cookie = setup.headers.get("set-cookie").split(";")[0];
+  const lookup = async (plate) => {
+    const response = await fetch(`${base}/api/vehicles/lookup?plate=${plate}`, { headers: { Cookie: cookie } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const result = await lookup("ABC1D23");
+  assert.equal(result.vehicle.brand, "Marca Exemplo");
+  assert.equal(result.vehicle.model, "Modelo Exemplo");
+  assert.equal(result.vehicle.year, "2026");
+  assert.equal(result.vehicle.color, "Prata");
+  assert.deepEqual(result.vehicle.technicalDetails, technicalDetails);
+  assert.deepEqual(calls[0], {
+    method: "POST",
+    auth: "Bearer credencial-ficticia",
+    body: {
+      tipo: "veicular-agrupados", placa: "ABC1D23", homolog: false,
+      agrupados: { "agregados-propria": true, fipe: false, "proprietario-atual": false },
+    },
+  });
+  assert.equal((await lookup("ABC1D23")).source, "local");
+  assert.equal(calls.length, 1);
+  assert.equal((await lookup("ABC2D34")).homolog, true);
+  const store = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+  assert.deepEqual(store.vehicles.map((vehicle) => vehicle.plate), ["ABC1D23"]);
+});

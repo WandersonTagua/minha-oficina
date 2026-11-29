@@ -20,6 +20,8 @@ const vehicleApiProvider = String(process.env.VEHICLE_API_PROVIDER || "").trim()
 const vehicleApiUrl = process.env.VEHICLE_API_URL || "";
 const vehicleApiKey = process.env.VEHICLE_API_KEY || "";
 const vehicleApiType = process.env.VEHICLE_API_TYPE || "";
+const vehicleApiHomolog = process.env.VEHICLE_API_HOMOLOG !== "false";
+const groupedVehicleApiUrl = "https://gateway.apibrasil.io/api/v2/consulta/veiculos/credits";
 const termsVersion = "2026-09-16.1";
 const subscriptionRetentionDays = 60;
 const registrationInviteLifetimeDays = 7;
@@ -458,6 +460,7 @@ function findVehicle(store, plate) {
 
 function upsertVehicle(store, plate, data = {}) {
   const vehicle = cleanVehicleData({ ...data, plate });
+  if (data.technicalDetails) vehicle.technicalDetails = data.technicalDetails;
   if (!vehicle.plate) return null;
   store.vehicles ||= [];
   const existing = findVehicle(store, vehicle.plate);
@@ -465,6 +468,7 @@ function upsertVehicle(store, plate, data = {}) {
     ["brand", "model", "year", "color"].forEach((field) => {
       if (vehicle[field]) existing[field] = vehicle[field];
     });
+    if (vehicle.technicalDetails) existing.technicalDetails = vehicle.technicalDetails;
     existing.source = vehicle.source || existing.source || "manual";
     existing.updatedAt = vehicle.updatedAt;
     return existing;
@@ -526,14 +530,23 @@ function vehicleAuthorizationHeader() {
 }
 
 async function lookupVehicleFromApi(plate) {
-  if (!vehicleApiUrl) return null;
   const provider = vehicleApiProvider || (vehicleApiUrl.includes("apibrasil") ? "apibrasil" : "generic");
-  const url = vehicleApiUrl.replace("{plate}", encodeURIComponent(plate));
+  const grouped = provider === "apibrasil-agrupados";
+  const endpoint = vehicleApiUrl || (grouped ? groupedVehicleApiUrl : "");
+  if (!endpoint || (grouped && (!vehicleApiKey.trim() || !/^[A-Z]{3}(?:\d{4}|\d[A-Z]\d{2})$/.test(plate)))) return null;
+  const url = endpoint.replace("{plate}", encodeURIComponent(plate));
   const headers = vehicleAuthorizationHeader();
   const options = { headers, signal: null };
-  if (provider === "apibrasil") {
-    const body = { placa: plate, homolog: false };
-    if (vehicleApiType) body.tipo = vehicleApiType;
+  if (provider === "apibrasil" || grouped) {
+    const body = grouped
+      ? {
+          tipo: "veicular-agrupados",
+          placa: plate,
+          agrupados: { "agregados-propria": true, fipe: false, "proprietario-atual": false },
+          homolog: vehicleApiHomolog,
+        }
+      : { placa: plate, homolog: false };
+    if (!grouped && vehicleApiType) body.tipo = vehicleApiType;
     options.method = "POST";
     options.headers = { "Content-Type": "application/json" };
     if (headers.Authorization) options.headers.Authorization = headers.Authorization;
@@ -546,6 +559,23 @@ async function lookupVehicleFromApi(plate) {
     const response = await fetch(url, options);
     if (!response.ok) return null;
     const data = await response.json();
+    if (grouped) {
+      const block = data?.["veicular-agrupados"]?.["agregados-propria"];
+      const details = block?.data?.dados;
+      if (data?.error || block?.error || !details || typeof details !== "object" || Array.isArray(details) || !Object.keys(details).length) return null;
+      return {
+        ...cleanVehicleData({
+          plate,
+          brand: firstFilledValue(details.marcaDetalhes?.nome, details.marca, details.fabricante),
+          model: firstFilledValue(details.modeloDetalhes?.sintetico, details.modelo, details.modelo_bruto),
+          year: firstFilledValue(details.ano_modelo, details.ano_fabricacao),
+          color: details.cor?.descricao || details.cor?.nome || (typeof details.cor === "string" ? details.cor : details.cor_veiculo),
+          source: "apibrasil-agrupados",
+        }),
+        technicalDetails: details,
+        homolog: vehicleApiHomolog || data.homolog === true,
+      };
+    }
     return vehicleFromApiResponse(data, plate, provider === "apibrasil" ? "apibrasil" : "api");
   } catch {
     return null;
@@ -2258,18 +2288,28 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const existing = findVehicle(context.store, plate);
-    if (existing) {
+    if (existing && (vehicleApiProvider !== "apibrasil-agrupados" || existing.technicalDetails)) {
       sendJson(response, 200, { found: true, source: "local", vehicle: existing });
       return;
     }
     const apiVehicle = await lookupVehicleFromApi(plate);
     if (apiVehicle) {
-      const vehicle = upsertVehicle(context.store, plate, apiVehicle);
-      writeStore(context.store);
+      if (apiVehicle.homolog) {
+        sendJson(response, 200, { found: true, homolog: true, source: apiVehicle.source, vehicle: apiVehicle });
+        return;
+      }
+      const store = readStore();
+      const vehicle = upsertVehicle(store, plate, apiVehicle);
+      writeStore(store);
       sendJson(response, 200, { found: true, source: vehicle.source || "api", vehicle });
       return;
     }
-    sendJson(response, 200, { found: false, source: vehicleApiUrl ? "api" : "none", vehicle: { plate } });
+    if (existing) {
+      sendJson(response, 200, { found: true, source: "local", vehicle: existing });
+      return;
+    }
+    const configured = vehicleApiProvider === "apibrasil-agrupados" ? Boolean(vehicleApiKey.trim()) : Boolean(vehicleApiUrl);
+    sendJson(response, 200, { found: false, source: configured ? "api" : "none", vehicle: { plate } });
     return;
   }
 

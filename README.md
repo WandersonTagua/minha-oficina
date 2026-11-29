@@ -78,17 +78,21 @@ conta, remova `OWNER_SETUP_KEY` do ambiente.
 
 ### Consulta de placa
 
-Para preencher marca, modelo, ano e cor pela placa usando a API Brasil, configure
-estas variáveis no Render:
+Para consultar a ficha técnica pela placa usando o mesmo endpoint agrupado do
+Óleo Certo, configure estas variáveis no serviço de desenvolvimento do Render:
 
 ```text
-VEHICLE_API_PROVIDER=apibrasil
-VEHICLE_API_URL=https://gateway.apibrasil.io/api/v2/vehicles/dados
+VEHICLE_API_PROVIDER=apibrasil-agrupados
+VEHICLE_API_URL=https://gateway.apibrasil.io/api/v2/consulta/veiculos/credits
 VEHICLE_API_KEY=sua-chave-da-api-brasil
+VEHICLE_API_HOMOLOG=true
 ```
 
-Não salve a chave no GitHub. Se a consulta falhar ou a placa não for encontrada,
-o aceite do serviço continua permitindo preenchimento manual.
+A consulta solicita o bloco `agregados-propria` e mostra os campos preenchidos
+em **Ficha do veículo**. A homologação mostra dados fictícios, sem gravá-los ou
+preencher o formulário. Use `VEHICLE_API_HOMOLOG=false` somente depois de confirmar
+o acesso e as condições da conta para consultas reais. Mantenha a chave no
+Render. O preenchimento manual continua disponível.
 
 ### Notificações estáveis
 

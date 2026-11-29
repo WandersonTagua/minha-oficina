@@ -1335,7 +1335,31 @@ function createServiceSummary(service) {
       service.vehicle.color,
     ].filter(Boolean).join(" · ")));
   }
+  if (service.vehicle?.technicalDetails) {
+    item.append(createVehicleTechnicalDetails(service.vehicle.technicalDetails));
+  }
   return item;
+}
+
+function createVehicleTechnicalDetails(data, homolog = false) {
+  const panel = document.createElement("details");
+  panel.append(createElement("summary", "", homolog ? "Ficha do veículo (dados fictícios)" : "Ficha do veículo"));
+  const list = createElement("ul", "vehicle-technical-list");
+  const appendFields = (fields, path = []) => {
+    for (const [key, value] of Object.entries(fields)) {
+      const label = key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+      const fieldPath = [...path, label];
+      if (value && typeof value === "object") {
+        appendFields(value, fieldPath);
+      } else if (value !== null && value !== "") {
+        const text = typeof value === "boolean" ? (value ? "Sim" : "Não") : String(value);
+        list.append(createElement("li", "", `${fieldPath.join(" › ")}: ${text}`));
+      }
+    }
+  };
+  appendFields(data);
+  panel.append(list);
+  return panel;
 }
 
 function createServicePhotoToggle(src, label) {
@@ -1426,6 +1450,7 @@ function createPendingServiceCard(service) {
       <button class="button button-secondary" type="button" data-lookup-vehicle>Pesquisar informações do veículo</button>
       <small class="service-meta" data-vehicle-status>Preencha manualmente se a consulta não retornar dados.</small>
     </div>
+    <div data-vehicle-details hidden></div>
     <label class="field">
       <span>Marca</span>
       <input name="vehicleBrand" type="text" placeholder="Ex.: Volkswagen" />
@@ -1461,6 +1486,13 @@ function createPendingServiceCard(service) {
   `;
   form.addEventListener("submit", (event) => acceptService(event, service.id));
   form.querySelector("[data-lookup-vehicle]").addEventListener("click", () => lookupVehicleForForm(form));
+  form.elements.plate.addEventListener("input", () => {
+    const details = form.querySelector("[data-vehicle-details]");
+    details.replaceChildren();
+    details.hidden = true;
+    form.querySelector("[data-vehicle-status]").textContent = "Pesquise pela placa ou preencha os dados manualmente.";
+    delete form.dataset.vehicleSource;
+  });
   form.querySelector("[data-reject-service]").addEventListener("click", () => rejectService(form, service.id));
   card.append(form);
   return card;
@@ -2389,19 +2421,32 @@ async function lookupVehicleForForm(form) {
     return;
   }
   const button = form.querySelector("[data-lookup-vehicle]");
+  const details = form.querySelector("[data-vehicle-details]");
   button.disabled = true;
+  details.replaceChildren();
+  details.hidden = true;
   status.textContent = "Consultando placa...";
   try {
     const data = await api(`/api/vehicles/lookup?plate=${encodeURIComponent(plate)}`);
+    if (normalizePlate(form.elements.plate.value) !== plate) return;
     const vehicle = data.vehicle || {};
-    form.elements.vehicleBrand.value = vehicle.brand || "";
-    form.elements.vehicleModel.value = vehicle.model || "";
-    form.elements.vehicleYear.value = vehicle.year || "";
-    form.elements.vehicleColor.value = vehicle.color || "";
+    if (vehicle.technicalDetails) {
+      details.replaceChildren(createVehicleTechnicalDetails(vehicle.technicalDetails, data.homolog));
+      details.hidden = false;
+    }
+    if (data.homolog) {
+      status.textContent = "Consulta de homologação. Os dados são fictícios. Preencha os dados reais manualmente.";
+      return;
+    }
+    for (const field of ["brand", "model", "year", "color"]) {
+      if (vehicle[field]) form.elements[`vehicle${field[0].toUpperCase()}${field.slice(1)}`].value = vehicle[field];
+    }
     form.dataset.vehicleSource = data.source || "manual";
     status.textContent = data.found
       ? `Dados carregados (${data.source === "local" ? "cadastro existente" : "consulta externa"}). Confira antes de aceitar.`
-      : "Nenhum dado encontrado. Preencha manualmente e continue o aceite.";
+      : data.source === "none"
+        ? "Consulta externa sem configuração. Preencha manualmente e continue o aceite."
+        : "Nenhum dado encontrado. Preencha manualmente e continue o aceite.";
   } catch (error) {
     status.textContent = "Consulta indisponível. Preencha manualmente e continue o aceite.";
     showToast(error.message);

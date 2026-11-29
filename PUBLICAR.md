@@ -83,9 +83,10 @@ Depois que o serviço for criado, abra **Environment** no Render e troque:
 ```text
 OWNER_SETUP_KEY=gere-um-codigo-aleatorio-com-pelo-menos-32-caracteres
 DEV_SEED_ENABLED=false
-VEHICLE_API_PROVIDER=apibrasil
-VEHICLE_API_URL=https://gateway.apibrasil.io/api/v2/vehicles/dados
+VEHICLE_API_PROVIDER=apibrasil-agrupados
+VEHICLE_API_URL=https://gateway.apibrasil.io/api/v2/consulta/veiculos/credits
 VEHICLE_API_KEY=sua-chave-da-api-brasil
+VEHICLE_API_HOMOLOG=true
 ```
 
 Em uma instalação sem usuários, abra o app e preencha **Crie a conta do dono**
