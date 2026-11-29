@@ -431,6 +431,7 @@ test("fluxos críticos da oficina", async (context) => {
       title: "Troca de óleo", plate: "ABC1D23", mileage: "12345", requestId: "ordem-teste",
       dashboardPhoto: "data:image/png;base64,AA==",
       vehicleOwnerName: "Cliente Fictício",
+      platePhoto: "data:image/jpeg;base64,AA==",
       vehicle: { brand: "Veículo Autônomo" },
     };
     const started = await start(order);
@@ -438,6 +439,7 @@ test("fluxos críticos da oficina", async (context) => {
     const service = started.body.mine[0];
     assert.equal(service.status, "running");
     assert.equal(service.acceptance.vehicleOwnerName, "Cliente Fictício");
+    assert.equal(service.platePhoto, order.platePhoto);
     assert.equal((await start(order)).body.mine.length, 1);
     const serviceAction = (action, cookie, body) => request(baseUrl, `/api/services/${service.id}/${action}`, {
       method: "POST", cookie, body,
@@ -448,6 +450,7 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal((await serviceAction("finish", first.cookie, { chargedAmount: "-15,00" })).response.status, 400);
     const finished = await serviceAction("finish", first.cookie, { chargedAmount: "150,90" });
     assert.equal(finished.body.history[0].status, "finished");
+    assert.equal(finished.body.history[0].platePhoto, order.platePhoto);
     assert.equal(finished.body.history[0].chargedAmountCents, 15090);
     assert.equal(finished.body.history[0].mechanicUpdates[0].observation, "Óleo trocado");
     assert.equal(finished.body.history[0].timeLog.returnedToQueueAt, undefined);

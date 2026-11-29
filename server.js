@@ -1095,6 +1095,7 @@ function publicService(service) {
     plate: service.plate || "",
     mileage: service.mileage || "",
     dashboardPhoto: acceptance.dashboardPhoto || service.dashboardPhoto || "",
+    ...(service.autonomous ? { platePhoto: service.platePhoto || "" } : {}),
     acceptance: {
       plate: acceptance.plate || service.plate || "",
       mileage: acceptance.mileage || service.mileage || "",
@@ -2490,6 +2491,13 @@ async function handleApi(request, response, pathname) {
       mechanicId: context.user.id, mechanicName: context.user.name,
       title, notes: sanitizeText(body.notes, 500), createdAt: new Date().toISOString(), startRequestId: requestId,
     };
+    if (body.platePhoto) {
+      service.platePhoto = sanitizeImageDataUrl(body.platePhoto);
+      if (!service.platePhoto) {
+        sendJson(response, 400, { error: "Envie uma foto da placa válida em JPEG, PNG ou WebP." });
+        return;
+      }
+    }
     if (!startService(store, service, body, context.user.id)) {
       sendJson(response, 400, { error: "Informe uma placa válida, a quilometragem e a foto do painel em funcionamento." });
       return;

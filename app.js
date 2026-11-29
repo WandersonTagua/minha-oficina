@@ -1379,8 +1379,9 @@ function hasServiceFormInProgress() {
     const vehicleYear = form.elements.vehicleYear?.value.trim();
     const vehicleColor = form.elements.vehicleColor?.value.trim();
     const dashboardPhoto = form.elements.dashboardPhoto?.files?.length;
+    const platePhoto = form.elements.platePhoto?.files?.length;
     const updatePhoto = form.elements.photo?.files?.length;
-    return Boolean(plate || mileage || vehicleOwnerName || rejectionReason || observation || vehicleBrand || vehicleModel || vehicleYear || vehicleColor || dashboardPhoto || updatePhoto);
+    return Boolean(plate || mileage || vehicleOwnerName || rejectionReason || observation || vehicleBrand || vehicleModel || vehicleYear || vehicleColor || dashboardPhoto || platePhoto || updatePhoto);
   });
 }
 
@@ -1498,6 +1499,60 @@ function createServicePhotoToggle(src, label) {
   return wrapper;
 }
 
+function createWhatsAppShare(service) {
+  const wrapper = document.createElement("div");
+  const plate = normalizePlate(service.plate);
+  const vehicle = service.vehicle || {};
+  const identification = [vehicle.brand, vehicle.model, vehicle.year, vehicle.color].filter(Boolean).join(" · ");
+  const text = [`Serviço: ${service.title}`, `Placa: ${service.plate}`, `Quilometragem: ${service.mileage} km`,
+    identification && `Veículo: ${identification}`].filter(Boolean).join("\n");
+  const photos = [];
+  for (const [image, prefix] of [[service.platePhoto, "placa"], [service.dashboardPhoto, "painel-km"]]) {
+    const match = /^data:(image\/(?:png|jpe?g|webp));base64,([a-z0-9+/=]+)$/i.exec(image || "");
+    if (!match) continue;
+    const [, mime, encoded] = match;
+    const extension = mime === "image/jpeg" ? "jpg" : mime.split("/")[1];
+    photos.push({ mime, encoded, image, filename: `${prefix}-${plate}.${extension}` });
+  }
+
+  const button = createElement("button", "button button-secondary", "Compartilhar no WhatsApp");
+  button.type = "button";
+  const fallback = document.createElement("div");
+  fallback.hidden = true;
+  const message = createElement("a", "button button-secondary", "Abrir mensagem no WhatsApp");
+  message.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  message.target = "_blank";
+  message.rel = "noopener noreferrer";
+  fallback.append(message);
+  if (photos.length) {
+    fallback.append(createElement("p", "service-meta", "Baixe as fotos para anexar à mesma conversa."));
+    for (const photo of photos) {
+      const link = createElement("a", "button button-secondary", photo.filename.startsWith("placa") ? "Baixar foto da placa" : "Baixar foto do painel");
+      link.href = photo.image;
+      link.download = photo.filename;
+      fallback.append(link);
+    }
+  }
+  button.addEventListener("click", async () => {
+    try {
+      const files = photos.map(({ mime, encoded, filename }) => {
+        const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+        return new File([bytes], filename, { type: mime.replace("image/jpg", "image/jpeg") });
+      });
+      if (files.length && navigator.share && navigator.canShare?.({ files })) {
+        await navigator.share({ text, files });
+        return;
+      }
+    } catch (error) {
+      if (error.name === "AbortError") return;
+    }
+    fallback.hidden = false;
+    message.focus();
+  });
+  wrapper.append(button, fallback);
+  return wrapper;
+}
+
 function renderActiveServices() {
   if (!elements.activeServicesList) return;
   const services = state.services.active || [];
@@ -1603,6 +1658,8 @@ function createPendingServiceCard(service) {
       <span>Quilometragem</span>
       <input name="mileage" type="number" min="0" placeholder="Ex.: 85420" required />
     </label>
+    ${service ? "" : `<label class="field"><span>Foto da placa (opcional)</span>
+      <input name="platePhoto" type="file" accept="image/*" /></label>`}
     <label class="field">
       <span>Foto do painel em funcionamento</span>
       <input name="dashboardPhoto" type="file" accept="image/*" required />
@@ -1652,6 +1709,8 @@ function createRunningServiceCard(service) {
   appendServiceUpdates(card, service);
   card.append(createServiceUpdateForm(service));
   if (state.user?.role === "autonomous") {
+    if (service.platePhoto) card.append(createServicePhotoToggle(service.platePhoto, "Ver foto da placa"));
+    card.append(createWhatsAppShare(service));
     const finishForm = createElement("form", "service-response-form");
     finishForm.innerHTML = `
       <label class="field"><span>Valor cobrado (R$, opcional)</span>
@@ -1759,6 +1818,10 @@ function createServiceHistoryCard(service) {
   card.classList.add("service-history-card");
   if (service.dashboardPhoto) {
     card.append(createServicePhotoToggle(service.dashboardPhoto, `Ver foto do painel ${service.plate || ""}`.trim()));
+  }
+  if (state.user?.role === "autonomous") {
+    if (service.platePhoto) card.append(createServicePhotoToggle(service.platePhoto, "Ver foto da placa"));
+    card.append(createWhatsAppShare(service));
   }
   appendServiceUpdates(card, service);
   if (service.rejectionReason) {
@@ -2592,7 +2655,11 @@ async function acceptService(event, serviceId) {
   form.dataset.submitting = "true";
   form.querySelectorAll("button").forEach((button) => (button.disabled = true));
   try {
-    const dashboardPhoto = await compressImage(file);
+    const plateFile = form.elements.platePhoto?.files[0];
+    const [dashboardPhoto, platePhoto] = await Promise.all([
+      compressImage(file),
+      plateFile ? compressImage(plateFile) : "",
+    ]);
     const services = await api(serviceId ? `/api/services/${serviceId}/accept` : "/api/services/start", {
       method: "POST",
       body: JSON.stringify({
@@ -2602,6 +2669,7 @@ async function acceptService(event, serviceId) {
         mileage: form.elements.mileage.value.trim(),
         vehicleOwnerName: form.elements.vehicleOwnerName.value.trim(),
         dashboardPhoto,
+        platePhoto: platePhoto || undefined,
         vehicle: {
           plate: form.elements.plate.value.trim(),
           brand: form.elements.vehicleBrand.value.trim(),
