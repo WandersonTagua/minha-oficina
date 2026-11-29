@@ -445,13 +445,37 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal((await serviceAction("finish", second.cookie)).response.status, 404);
     assert.equal((await serviceAction("pause-approval", first.cookie)).response.status, 403);
     assert.equal((await serviceAction("update", first.cookie, { observation: "Óleo trocado" })).response.status, 200);
-    const finished = await serviceAction("finish", first.cookie);
+    assert.equal((await serviceAction("finish", first.cookie, { chargedAmount: "-15,00" })).response.status, 400);
+    const finished = await serviceAction("finish", first.cookie, { chargedAmount: "150,90" });
     assert.equal(finished.body.history[0].status, "finished");
+    assert.equal(finished.body.history[0].chargedAmountCents, 15090);
     assert.equal(finished.body.history[0].mechanicUpdates[0].observation, "Óleo trocado");
     assert.equal(finished.body.history[0].timeLog.returnedToQueueAt, undefined);
     assert.deepEqual((await request(baseUrl, "/api/services", { cookie: second.cookie })).body.history, []);
     const vehiclePath = "/api/vehicles/lookup?plate=ABC1D23";
     assert.equal((await request(baseUrl, vehiclePath, { cookie: first.cookie })).body.vehicle.brand, "Veículo Autônomo");
     assert.equal((await request(baseUrl, vehiclePath, { cookie: managerCookie })).body.vehicle.brand, "Fiat");
+
+    const store = JSON.parse(fs.readFileSync(process.env.DATA_FILE, "utf8"));
+    const saved = store.services.find((item) => item.id === service.id);
+    saved.finishedAt = "2026-09-11T02:59:59.000Z";
+    store.services.push(
+      { ...saved, id: "zero", finishedAt: "2026-09-10T03:00:00.000Z", chargedAmountCents: 0 },
+      { ...saved, id: "sem-valor", finishedAt: "2026-09-10T04:00:00.000Z", chargedAmountCents: undefined },
+      { ...saved, id: "fora-do-dia", finishedAt: "2026-09-11T03:00:00.000Z", chargedAmountCents: 2050 },
+    );
+    fs.writeFileSync(process.env.DATA_FILE, JSON.stringify(store));
+    const sales = "/api/services/sales";
+    const report = (from, to, cookie = first.cookie) => request(baseUrl, `${sales}?from=${from}&to=${to}`, { cookie });
+    const daily = await report("2026-09-10", "2026-09-10");
+    assert.equal(daily.response.status, 200);
+    assert.equal(daily.body.totalCents, 15090);
+    assert.equal(daily.body.withoutAmount, 1);
+    assert.deepEqual(daily.body.services.map((item) => item.chargedAmountCents), [15090, null, 0]);
+    assert.equal((await report("2026-09-10", "2026-09-11")).body.totalCents, 17140);
+    assert.deepEqual((await report("2026-09-10", "2026-09-11", second.cookie)).body.services, []);
+    assert.equal((await report("2026-09-10", "2026-09-11", managerCookie)).response.status, 403);
+    assert.equal((await report("2026-09-31", "2026-10-01")).response.status, 400);
+    assert.equal((await report("2026-09-11", "2026-09-10")).response.status, 400);
   });
 });

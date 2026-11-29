@@ -830,6 +830,17 @@
             <span class="eyebrow">SERVIÇOS</span>
             <h2>Histórico de serviços</h2>
             <p>Serviços finalizados ou rejeitados ficam registrados aqui.</p>
+            <article class="card team-card" id="autonomousSalesPanel" hidden>
+              <h3>Serviços vendidos</h3>
+              <form class="service-response-form" id="autonomousSalesForm">
+                <div class="form-grid">
+                  <label class="field"><span>Data inicial</span><input name="from" type="date" required /></label>
+                  <label class="field"><span>Data final</span><input name="to" type="date" required /></label>
+                </div>
+                <button class="button button-primary" type="submit">Buscar</button>
+              </form>
+              <div class="service-list" id="autonomousSalesResults" aria-live="polite"></div>
+            </article>
             <label class="field" id="autonomousHistorySearch" hidden>Pesquisar por placa
               <input id="autonomousHistoryPlate" type="search" placeholder="Ex.: ABC1D23" />
             </label>
@@ -945,6 +956,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=41"></script>
+    <script src="/app.js?v=42"></script>
   </body>
 </html>

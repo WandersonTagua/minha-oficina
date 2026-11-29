@@ -250,6 +250,8 @@ function showAuth() {
   elements.subscriptionNotice.hidden = true;
   showInviteRegister(Boolean(state.inviteToken));
   document.querySelector("#autonomousApplicationForm").reset();
+  document.querySelector("#autonomousSalesForm").reset();
+  document.querySelector("#autonomousSalesResults").replaceChildren();
   resetAutonomousServiceForm();
 }
 
@@ -948,6 +950,7 @@ function setupRoleUi() {
   document.querySelector("#autonomousApplicationsPanel").hidden = role !== "owner";
   document.querySelector("#autonomousServicesPanel").hidden = role !== "autonomous";
   document.querySelector("#autonomousHistorySearch").hidden = role !== "autonomous";
+  document.querySelector("#autonomousSalesPanel").hidden = role !== "autonomous";
   document.querySelector('[data-section="attendance"]').style.order = role === "employee" ? "-1" : "";
   document.querySelector('[data-section="inventory"]').style.order = role === "employee" ? "1" : "";
 
@@ -1438,6 +1441,9 @@ function createServiceSummary(service) {
   if (service.approvedAt) {
     item.append(createElement("small", "service-meta", `Última aprovação em ${formatDateTime(service.approvedAt)}`));
   }
+  if (Number.isInteger(service.chargedAmountCents)) {
+    item.append(createElement("small", "service-meta", `Valor cobrado: ${formatCurrency(service.chargedAmountCents / 100)}`));
+  }
   if (service.vehicle?.brand || service.vehicle?.model || service.vehicle?.year || service.vehicle?.color) {
     item.append(createElement("small", "service-meta", [
       service.vehicle.brand,
@@ -1646,6 +1652,28 @@ function createRunningServiceCard(service) {
   }
   appendServiceUpdates(card, service);
   card.append(createServiceUpdateForm(service));
+  if (state.user?.role === "autonomous") {
+    const finishForm = createElement("form", "service-response-form");
+    finishForm.innerHTML = `
+      <label class="field"><span>Valor cobrado (R$, opcional)</span>
+        <input name="chargedAmount" type="text" inputmode="decimal" maxlength="12" placeholder="Ex.: 150,00" />
+      </label>
+      <button class="button button-primary" type="submit">Encerrar serviço</button>
+    `;
+    finishForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = finishForm.querySelector("button");
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        await finishService(service.id, finishForm.elements.chargedAmount.value.trim());
+      } finally {
+        button.disabled = false;
+      }
+    });
+    card.append(finishForm);
+    return card;
+  }
   const finishButton = createElement("button", "button button-primary", "Encerrar serviço");
   finishButton.type = "button";
   finishButton.addEventListener("click", () => finishService(service.id));
@@ -1653,8 +1681,7 @@ function createRunningServiceCard(service) {
   approvalPauseButton.type = "button";
   approvalPauseButton.addEventListener("click", () => pauseServiceForApproval(service.id));
   const actions = createElement("div", "service-actions");
-  actions.append(finishButton);
-  if (state.user?.role !== "autonomous") actions.append(approvalPauseButton);
+  actions.append(finishButton, approvalPauseButton);
   card.append(actions);
   return card;
 }
@@ -1758,6 +1785,47 @@ function renderServiceHistory() {
     return;
   }
   elements.serviceHistoryList.replaceChildren(...history.map(createServiceHistoryCard));
+}
+
+async function searchAutonomousSales(event) {
+  event.preventDefault();
+  const user = state.user;
+  const form = event.currentTarget;
+  const results = document.querySelector("#autonomousSalesResults");
+  const button = form.querySelector("button");
+  const from = form.elements.from.value;
+  const to = form.elements.to.value;
+  if (from > to) {
+    results.replaceChildren(createElement("p", "form-error", "A data inicial precisa ser anterior ou igual à data final."));
+    return;
+  }
+  results.replaceChildren(createElement("p", "service-meta", "Buscando serviços finalizados…"));
+  button.disabled = true;
+  try {
+    const params = new URLSearchParams({ from, to });
+    const report = await api(`/api/services/sales?${params}`);
+    if (state.user !== user) return;
+    results.replaceChildren(
+      createElement("strong", "", `Total cobrado: ${formatCurrency(report.totalCents / 100)}`),
+      createElement("p", "service-meta", `${report.services.length} serviço(s) finalizado(s)`),
+    );
+    if (report.withoutAmount) {
+      results.append(createElement("p", "service-meta", `${report.withoutAmount} serviço(s) sem valor informado`));
+    }
+    for (const service of report.services) {
+      const item = createElement("article", "service-item");
+      const amount = service.chargedAmountCents === null ? "Valor não informado" : formatCurrency(service.chargedAmountCents / 100);
+      item.append(
+        createElement("strong", "", service.title),
+        createElement("small", "service-meta", `${service.plate} · ${formatDate(service.finishedOn)} · ${amount}`),
+      );
+      results.append(item);
+    }
+  } catch (error) {
+    if (state.user === user) results.replaceChildren(createElement("p", "form-error", error.message));
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function openToolModal(tool = null) {
@@ -2629,9 +2697,12 @@ async function rejectService(form, serviceId) {
   }
 }
 
-async function finishService(serviceId) {
+async function finishService(serviceId, chargedAmount) {
   try {
-    const services = await api(`/api/services/${serviceId}/finish`, { method: "POST" });
+    const services = await api(`/api/services/${serviceId}/finish`, {
+      method: "POST",
+      body: chargedAmount === undefined ? undefined : JSON.stringify({ chargedAmount }),
+    });
     setServicesFromPayload(services);
     const autonomous = state.user?.role === "autonomous";
     if (!autonomous) {
@@ -2824,6 +2895,7 @@ document.querySelector("#closeAutonomousApplication").addEventListener("click", 
 document.querySelector("#autonomousApplicationForm").addEventListener("submit", submitAutonomousApplication);
 document.querySelector("#openAutonomousService").addEventListener("click", toggleAutonomousServiceForm);
 document.querySelector("#autonomousHistoryPlate").addEventListener("input", renderServiceHistory);
+document.querySelector("#autonomousSalesForm").addEventListener("submit", searchAutonomousSales);
 elements.inviteRegisterForm.addEventListener("submit", submitInviteRegistration);
 elements.copyInviteLinkButton.addEventListener("click", copyInviteLink);
 document.querySelector("#generateInviteLinkButton").addEventListener("click", () => {

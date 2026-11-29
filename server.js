@@ -29,6 +29,9 @@ const accessLogRetentionDays = 183;
 const sessions = new Map();
 const loginAttempts = new Map();
 const autonomousApplicationAttempts = new Map();
+const salesDateFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+});
 
 const staticFiles = new Map([
   ["/", "index.html"],
@@ -1111,6 +1114,7 @@ function publicService(service) {
     pausedFromStatus: service.pausedFromStatus || "",
     approvalPausedAt: service.approvalPausedAt || "",
     approvedAt: service.approvedAt || "",
+    ...(service.autonomous ? { chargedAmountCents: service.chargedAmountCents ?? null } : {}),
   };
 }
 
@@ -1176,6 +1180,12 @@ function startService(store, service, body, scope = "") {
   service.timeLog ||= {};
   service.timeLog.startedAt = acceptedAt;
   return true;
+}
+
+function isSalesDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function publicTeamUser(user, store) {
@@ -1733,7 +1743,7 @@ async function handleApi(request, response, pathname) {
   if (!context) return;
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
     && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services"
-    && !/^\/api\/services\/(?:start|[^/]+\/(?:update|finish))$/.test(pathname)) {
+    && !/^\/api\/services\/(?:start|sales|[^/]+\/(?:update|finish))$/.test(pathname)) {
     sendJson(response, 403, { error: "Função indisponível no Mechanical Tom." });
     return;
   }
@@ -2425,6 +2435,38 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  if (request.method === "GET" && pathname === "/api/services/sales") {
+    if (context.user.role !== "autonomous") {
+      sendJson(response, 403, { error: "Consulta disponível para mecânicos autônomos." });
+      return;
+    }
+    const params = new URL(request.url, `http://${request.headers.host}`).searchParams;
+    const from = params.get("from") || "";
+    const to = params.get("to") || "";
+    if (!isSalesDate(from) || !isSalesDate(to) || from > to) {
+      sendJson(response, 400, { error: "Informe um intervalo válido de datas." });
+      return;
+    }
+    const services = [];
+    let totalCents = 0;
+    let withoutAmount = 0;
+    for (const service of context.store.services) {
+      if (!service.autonomous || service.mechanicId !== context.user.id || service.status !== "finished") continue;
+      const finishedAt = Date.parse(service.finishedAt);
+      if (!Number.isFinite(finishedAt)) continue;
+      const date = salesDateFormatter.format(finishedAt);
+      if (date < from || date > to) continue;
+      const amount = service.chargedAmountCents ?? null;
+      if (amount === null) withoutAmount += 1;
+      else totalCents += amount;
+      services.push({ id: service.id, title: service.title, plate: service.plate, finishedAt: service.finishedAt, finishedOn: date, chargedAmountCents: amount });
+    }
+    services.sort((first, second) => second.finishedAt.localeCompare(first.finishedAt));
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, { totalCents, withoutAmount, services });
+    return;
+  }
+
   if (request.method === "POST" && pathname === "/api/services/start") {
     if (context.user.role !== "autonomous") {
       sendJson(response, 403, { error: "Apenas mecânicos autônomos podem iniciar uma ordem própria." });
@@ -2515,6 +2557,9 @@ async function handleApi(request, response, pathname) {
 
   if (pathname.startsWith("/api/services/")) {
     const [, , , id, action] = pathname.split("/");
+    const isAutonomousFinish = request.method === "POST" && action === "finish" && context.user.role === "autonomous";
+    const finishBody = isAutonomousFinish ? await readJsonBody(request) : null;
+    if (isAutonomousFinish) context.store = readStore();
     const service = (context.store.services || []).find((item) => item.id === id);
     if (!service || (service.autonomous
       ? context.user.role !== "autonomous" || service.mechanicId !== context.user.id
@@ -2625,6 +2670,15 @@ async function handleApi(request, response, pathname) {
       if (context.user.id !== service.mechanicId || service.status !== "running") {
         sendJson(response, 403, { error: "Este serviÃ§o nÃ£o pode ser finalizado por este usuÃ¡rio." });
         return;
+      }
+      if (service.autonomous) {
+        const amount = String(finishBody?.chargedAmount ?? "").trim();
+        const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(amount);
+        if (amount && !match) {
+          sendJson(response, 400, { error: "Informe um valor válido, como 150,00." });
+          return;
+        }
+        service.chargedAmountCents = match ? Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0")) : null;
       }
       service.status = "finished";
       service.finishedAt = new Date().toISOString();
