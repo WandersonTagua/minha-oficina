@@ -23,9 +23,18 @@ test("consulta agrupada retorna a ficha técnica e não grava homologação", as
     const query = JSON.parse(body);
     calls.push({ body: query, method: request.method, auth: request.headers.authorization });
     response.setHeader("Content-Type", "application/json");
+    if (query.placa === "ABC3D45") {
+      response.statusCode = 403;
+      response.end(JSON.stringify({ error: "Dados privados do provedor" }));
+      return;
+    }
+    if (query.placa === "ABC4D56") {
+      response.end(JSON.stringify({ data: { dados: technicalDetails } }));
+      return;
+    }
     response.end(JSON.stringify({
       homolog: query.placa === "ABC2D34",
-      "veicular-agrupados": { "agregados-propria": { data: { dados: technicalDetails } } },
+      "veicular-agrupados": { "agregados-propria": { data: { dados: query.placa === "ABC5D67" ? null : technicalDetails } } },
     }));
   });
   const start = async (server) => {
@@ -75,6 +84,12 @@ test("consulta agrupada retorna a ficha técnica e não grava homologação", as
   assert.equal((await lookup("ABC1D23")).source, "local");
   assert.equal(calls.length, 1);
   assert.equal((await lookup("ABC2D34")).homolog, true);
+  assert.deepEqual(await lookup("ABC3D45"), {
+    found: false, source: "api", vehicle: { plate: "ABC3D45" }, lookupStatus: "provider_error", upstreamStatus: 403,
+  });
+  assert.equal((await lookup("ABC4D56")).lookupStatus, "unexpected_response");
+  assert.equal((await lookup("ABC5D67")).lookupStatus, "not_found");
+  assert.equal((await lookup("ABC")).lookupStatus, "invalid_plate");
   const store = JSON.parse(fs.readFileSync(dataFile, "utf8"));
   assert.deepEqual(store.vehicles.map((vehicle) => vehicle.plate), ["ABC1D23"]);
 });

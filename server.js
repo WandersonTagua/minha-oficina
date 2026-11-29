@@ -549,7 +549,8 @@ async function lookupVehicleFromApi(plate) {
   const provider = vehicleApiProvider || (vehicleApiUrl.includes("apibrasil") ? "apibrasil" : "generic");
   const grouped = provider === "apibrasil-agrupados";
   const endpoint = vehicleApiUrl || (grouped ? groupedVehicleApiUrl : "");
-  if (!endpoint || (grouped && (!vehicleApiKey.trim() || !/^[A-Z]{3}(?:\d{4}|\d[A-Z]\d{2})$/.test(plate)))) return null;
+  if (!endpoint || (grouped && !vehicleApiKey.trim())) return { lookupStatus: "not_configured" };
+  if (grouped && !/^[A-Z]{3}(?:\d{4}|\d[A-Z]\d{2})$/.test(plate)) return { lookupStatus: "invalid_plate" };
   const url = endpoint.replace("{plate}", encodeURIComponent(plate));
   const headers = vehicleAuthorizationHeader();
   const options = { headers, signal: null };
@@ -564,37 +565,45 @@ async function lookupVehicleFromApi(plate) {
       : { placa: plate, homolog: false };
     if (!grouped && vehicleApiType) body.tipo = vehicleApiType;
     options.method = "POST";
-    options.headers = { "Content-Type": "application/json" };
+    options.headers = { "Content-Type": "application/json", Accept: "application/json" };
     if (headers.Authorization) options.headers.Authorization = headers.Authorization;
     options.body = JSON.stringify(body);
   }
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), grouped ? 12000 : 8000);
   try {
     options.signal = controller.signal;
     const response = await fetch(url, options);
-    if (!response.ok) return null;
-    const data = await response.json();
+    if (!response.ok) return { lookupStatus: "provider_error", upstreamStatus: response.status };
+    const data = await response.json().catch(() => null);
+    if (!data || typeof data !== "object") return { lookupStatus: "unexpected_response" };
     if (grouped) {
       const block = data?.["veicular-agrupados"]?.["agregados-propria"];
       const details = block?.data?.dados;
-      if (data?.error || block?.error || !details || typeof details !== "object" || Array.isArray(details) || !Object.keys(details).length) return null;
+      if (data.error || block?.error) return { lookupStatus: "provider_error" };
+      if (!block?.data || !Object.hasOwn(block.data, "dados")) return { lookupStatus: "unexpected_response" };
+      if (!details || (typeof details === "object" && !Object.keys(details).length)) return { lookupStatus: "not_found" };
+      if (typeof details !== "object" || Array.isArray(details)) return { lookupStatus: "unexpected_response" };
       return {
-        ...cleanVehicleData({
-          plate,
-          brand: firstFilledValue(details.marcaDetalhes?.nome, details.marca, details.fabricante),
-          model: firstFilledValue(details.modeloDetalhes?.sintetico, details.modelo, details.modelo_bruto),
-          year: firstFilledValue(details.ano_modelo, details.ano_fabricacao),
-          color: details.cor?.descricao || details.cor?.nome || (typeof details.cor === "string" ? details.cor : details.cor_veiculo),
-          source: "apibrasil-agrupados",
-        }),
-        technicalDetails: details,
+        vehicle: {
+          ...cleanVehicleData({
+            plate,
+            brand: firstFilledValue(details.marcaDetalhes?.nome, details.marca, details.fabricante),
+            model: firstFilledValue(details.modeloDetalhes?.sintetico, details.modelo, details.modelo_bruto),
+            year: firstFilledValue(details.ano_modelo, details.ano_fabricacao),
+            color: details.cor?.descricao || details.cor?.nome || (typeof details.cor === "string" ? details.cor : details.cor_veiculo),
+            source: "apibrasil-agrupados",
+          }),
+          technicalDetails: details,
+        },
         homolog: vehicleApiHomolog || data.homolog === true,
       };
     }
-    return vehicleFromApiResponse(data, plate, provider === "apibrasil" ? "apibrasil" : "api");
+    if (data.error) return { lookupStatus: "provider_error" };
+    const vehicle = vehicleFromApiResponse(data, plate, provider === "apibrasil" ? "apibrasil" : "api");
+    return vehicle ? { vehicle } : { lookupStatus: "not_found" };
   } catch {
-    return null;
+    return { lookupStatus: controller.signal.aborted ? "timeout" : "connection_error" };
   } finally {
     clearTimeout(timeout);
   }
@@ -2419,9 +2428,9 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 200, { found: true, source: "local", vehicle: existing });
       return;
     }
-    const apiVehicle = await lookupVehicleFromApi(plate);
+    const { vehicle: apiVehicle, homolog, lookupStatus, upstreamStatus } = await lookupVehicleFromApi(plate);
     if (apiVehicle) {
-      if (apiVehicle.homolog) {
+      if (homolog) {
         sendJson(response, 200, { found: true, homolog: true, source: apiVehicle.source, vehicle: apiVehicle });
         return;
       }
@@ -2432,11 +2441,10 @@ async function handleApi(request, response, pathname) {
       return;
     }
     if (existing) {
-      sendJson(response, 200, { found: true, source: "local", vehicle: existing });
+      sendJson(response, 200, { found: true, source: "local", vehicle: existing, lookupStatus, upstreamStatus });
       return;
     }
-    const configured = vehicleApiProvider === "apibrasil-agrupados" ? Boolean(vehicleApiKey.trim()) : Boolean(vehicleApiUrl);
-    sendJson(response, 200, { found: false, source: configured ? "api" : "none", vehicle: { plate } });
+    sendJson(response, 200, { found: false, source: lookupStatus === "not_configured" ? "none" : "api", vehicle: { plate }, lookupStatus, upstreamStatus });
     return;
   }
 

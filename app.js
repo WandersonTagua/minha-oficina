@@ -2823,11 +2823,20 @@ async function lookupVehicleForForm(form) {
       if (vehicle[field]) form.elements[`vehicle${field[0].toUpperCase()}${field.slice(1)}`].value = vehicle[field];
     }
     form.dataset.vehicleSource = data.source || "manual";
+    const failureMessages = {
+      not_configured: "Consulta externa sem configuração.",
+      invalid_plate: "Confira o formato da placa.",
+      not_found: "A consulta retornou sem dados para esta placa.",
+      unexpected_response: "O provedor retornou uma resposta em formato inesperado.",
+      timeout: "O provedor demorou para responder.",
+      connection_error: "Não foi possível conectar ao provedor.",
+      provider_error: [401, 403].includes(data.upstreamStatus)
+        ? `A consulta foi recusada pelo provedor (HTTP ${data.upstreamStatus}). Confira a credencial e o acesso à consulta.`
+        : `O provedor retornou um erro${data.upstreamStatus ? ` (HTTP ${data.upstreamStatus})` : ""}.`,
+    };
     status.textContent = data.found
       ? `Dados carregados (${data.source === "local" ? "cadastro existente" : "consulta externa"}). Confira antes de aceitar.`
-      : data.source === "none"
-        ? "Consulta externa sem configuração. Preencha manualmente e continue o aceite."
-        : "Nenhum dado encontrado. Preencha manualmente e continue o aceite.";
+      : `${failureMessages[data.lookupStatus] || "Consulta indisponível."} Preencha manualmente e continue o aceite.`;
   } catch (error) {
     status.textContent = "Consulta indisponível. Preencha manualmente e continue o aceite.";
     showToast(error.message);
