@@ -316,6 +316,82 @@ async function submitAutonomousApplication(event) {
   }
 }
 
+const sponsorRoute = "/api/mechanical-tom/sponsor";
+const sponsorForm = document.querySelector("#autonomousSponsorForm");
+const sponsorToggle = document.querySelector("#toggleAutonomousSponsor");
+const sponsorBanner = document.querySelector("#autonomousSponsorBanner");
+
+async function renderAutonomousSponsor(options, route = sponsorRoute) {
+  const user = state.user;
+  try {
+    const { sponsor } = await api(route, { cache: "no-store", ...options });
+    if (state.user !== user) return;
+    if (user.role === "owner") {
+      document.querySelector("#autonomousSponsorStatus").textContent = sponsor
+        ? `${sponsor.name} · ${sponsor.visible ? "Visível no plano grátis" : "Oculto"}`
+        : "Nenhum banner cadastrado.";
+      sponsorToggle.hidden = !sponsor;
+      sponsorToggle.textContent = sponsor?.visible ? "Ocultar banner" : "Exibir banner";
+      sponsorToggle.dataset.visible = String(!sponsor?.visible);
+      if (options?.method === "POST") sponsorForm.reset();
+      return;
+    }
+    const container = document.querySelector("#autonomousSponsorMedia");
+    sponsorBanner.hidden = !sponsor;
+    if (!sponsor) {
+      container.replaceChildren();
+      return;
+    }
+    if (container.firstElementChild?.getAttribute("src") === sponsor.url) return;
+    document.querySelector("#autonomousSponsorName").textContent = sponsor.name;
+    const media = document.createElement(sponsor.type === "video" ? "video" : "img");
+    if (sponsor.type === "video") {
+      media.controls = true;
+      media.muted = true;
+      media.playsInline = true;
+      media.preload = "metadata";
+    } else {
+      media.alt = `Publicidade de ${sponsor.name}`;
+    }
+    media.src = sponsor.url;
+    container.replaceChildren(media);
+  } catch (error) {
+    if (state.user === user && user.role === "owner") showToast(error.message);
+  }
+}
+
+sponsorForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const file = sponsorForm.elements.media.files[0];
+  if (!file) return;
+  if (file.size > 10_000_000) {
+    showToast("O banner deve ter até 10 MB.");
+    return;
+  }
+  const submit = event.submitter;
+  submit.disabled = sponsorToggle.disabled = true;
+  try {
+    const params = new URLSearchParams({ name: sponsorForm.elements.sponsorName.value.trim() });
+    await renderAutonomousSponsor({
+      method: "POST",
+      headers: { "Content-Type": file.type },
+      body: file,
+    }, `${sponsorRoute}?${params}`);
+  } finally {
+    submit.disabled = sponsorToggle.disabled = false;
+  }
+});
+
+sponsorToggle.addEventListener("click", async () => {
+  const submit = sponsorForm.querySelector('[type="submit"]');
+  submit.disabled = sponsorToggle.disabled = true;
+  try {
+    await renderAutonomousSponsor({ method: "PATCH", body: JSON.stringify({ visible: sponsorToggle.dataset.visible === "true" }) });
+  } finally {
+    submit.disabled = sponsorToggle.disabled = false;
+  }
+});
+
 async function refreshAutonomousApplications(applicationId, action) {
   const owner = state.user;
   const list = document.querySelector("#autonomousApplicationsList");
@@ -959,6 +1035,8 @@ function setupRoleUi() {
     if (role !== "owner" && button.dataset.teamMode === "create") button.hidden = true;
   });
   document.querySelector("#autonomousApplicationsPanel").hidden = role !== "owner";
+  document.querySelector("#autonomousSponsorAdmin").hidden = role !== "owner";
+  sponsorBanner.hidden = true;
   document.querySelector("#autonomousServicesPanel").hidden = role !== "autonomous";
   document.querySelector("#autonomousPlanLabel").textContent = state.user?.autonomousPlan === "premium"
     ? "Plano Premium"
@@ -2568,7 +2646,10 @@ function showSection(sectionName) {
   elements.serviceHistorySection.classList.toggle("active", sectionName === "serviceHistory");
   document.querySelector("#autonomousSalesSection").classList.toggle("active", sectionName === "autonomousSales");
   document.querySelector("#mechanicalTomSection").classList.toggle("active", sectionName === "mechanicalTom");
-  if (sectionName === "mechanicalTom" && state.user?.role === "owner") refreshAutonomousApplications();
+  if (sectionName === "mechanicalTom") {
+    if (state.user?.role === "owner") refreshAutonomousApplications();
+    if (["owner", "autonomous"].includes(state.user?.role)) renderAutonomousSponsor();
+  }
   elements.securitySection.classList.toggle("active", sectionName === "security");
   elements.pageTitle.textContent = titles[sectionName] || "Inventário";
   document.querySelectorAll(".nav-item").forEach((button) => {

@@ -464,6 +464,33 @@ test("fluxos críticos da oficina", async (context) => {
     assert.deepEqual((await request(baseUrl, route, { cookie: ownerCookie })).body.applications, []);
     assert.equal(first.body.user.role, "autonomous");
     assert.equal(first.body.user.organizationId, "");
+    const sponsorRoute = "/api/mechanical-tom/sponsor";
+    const readSponsor = (cookie) => request(baseUrl, sponsorRoute, { cookie });
+    const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X8lz8AAAAASUVORK5CYII=", "base64");
+    const uploadSponsor = (cookie) => fetch(`${baseUrl}${sponsorRoute}?name=Parceiro+Teste`, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "image/png" },
+      body: image,
+    });
+    assert.equal((await readSponsor(first.cookie)).body.sponsor, null);
+    assert.equal((await readSponsor(managerCookie)).response.status, 403);
+    assert.equal((await uploadSponsor(first.cookie)).status, 403);
+    const uploadedSponsor = await uploadSponsor(ownerCookie);
+    assert.equal(uploadedSponsor.status, 200);
+    const { sponsor } = await uploadedSponsor.json();
+    assert.equal(sponsor.name, "Parceiro Teste");
+    const servedMedia = await fetch(`${baseUrl}${sponsor.url}`);
+    assert.equal(servedMedia.headers.get("content-type"), "image/png");
+    assert.deepEqual(Buffer.from(await servedMedia.arrayBuffer()), image);
+    assert.deepEqual((await readSponsor(first.cookie)).body.sponsor, sponsor);
+    const setSponsorVisibility = (visible) => request(baseUrl, sponsorRoute, {
+      method: "PATCH", cookie: ownerCookie, body: { visible },
+    });
+    assert.equal((await setSponsorVisibility(false)).body.sponsor.visible, false);
+    assert.equal((await readSponsor(first.cookie)).body.sponsor, null);
+    assert.equal((await setSponsorVisibility(true)).body.sponsor.visible, true);
+    assert.deepEqual((await readSponsor(first.cookie)).body.sponsor, sponsor);
+
     const start = (body) => request(baseUrl, "/api/services/start", { method: "POST", cookie: first.cookie, body });
     assert.equal((await start({ title: "Troca de óleo" })).response.status, 400);
     const oldPlate = await request(baseUrl, "/api/services/start", {

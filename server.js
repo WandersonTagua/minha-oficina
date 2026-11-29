@@ -73,6 +73,8 @@ const contentTypes = {
   ".webmanifest": "application/manifest+json; charset=utf-8",
   ".svg": "image/svg+xml; charset=utf-8",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
   ".mp4": "video/mp4",
   ".webm": "video/webm",
   ".ogv": "video/ogg",
@@ -1871,8 +1873,75 @@ async function handleApi(request, response, pathname) {
   if (!context) return;
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
     && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services"
+    && pathname !== "/api/mechanical-tom/sponsor"
     && !/^\/api\/services\/(?:start|sales|[^/]+\/(?:update|finish))$/.test(pathname)) {
     sendJson(response, 403, { error: "Função indisponível para mecânicos autônomos." });
+    return;
+  }
+
+  if (pathname === "/api/mechanical-tom/sponsor") {
+    const isOwner = context.user.role === "owner";
+    const previous = context.store.autonomousSponsor || null;
+    if (request.method === "GET" && (isOwner || context.user.role === "autonomous")) {
+      const sponsor = previous;
+      sendJson(response, 200, {
+        sponsor: isOwner || (sponsor?.visible && context.user.autonomousPlan !== "premium") ? sponsor : null,
+      });
+      return;
+    }
+    if (!isOwner) {
+      sendJson(response, 403, { error: "Acesso restrito ao dono do aplicativo." });
+      return;
+    }
+    if (request.method === "POST") {
+      const types = {
+        "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+        "video/mp4": ".mp4", "video/webm": ".webm",
+      };
+      const contentType = request.headers["content-type"];
+      const extension = Object.hasOwn(types, contentType) ? types[contentType] : null;
+      const name = sanitizeText(new URL(request.url, "http://localhost").searchParams.get("name"), 80);
+      if (!name || !extension) {
+        sendJson(response, 400, { error: "Informe o patrocinador e envie JPG, PNG, WebP, MP4 ou WebM." });
+        return;
+      }
+      const contents = await readBinaryBody(request, 10_000_000);
+      if (!contents.length) {
+        sendJson(response, 400, { error: "O arquivo de publicidade está vazio." });
+        return;
+      }
+      const fileName = `${crypto.randomUUID()}${extension}`;
+      const removeMedia = async (name) => {
+        try {
+          if (postgresStorage) await postgresStorage.deleteMedia(name);
+          else await fs.promises.unlink(path.join(mediaDir, name));
+        } catch (error) {
+          console.warn("Falha ao remover mídia de publicidade:", error.message);
+        }
+      };
+      if (postgresStorage) await postgresStorage.writeMedia(fileName, contents);
+      else await fs.promises.writeFile(path.join(mediaDir, fileName), contents, { mode: 0o600 });
+      context.store.autonomousSponsor = { name, type: contentType.startsWith("video/") ? "video" : "image", url: `/media/${fileName}`, visible: true };
+      try {
+        await writeStore(context.store);
+      } catch (error) {
+        await removeMedia(fileName);
+        throw error;
+      }
+      if (previous) await removeMedia(path.basename(previous.url));
+    } else if (request.method === "PATCH" && context.store.autonomousSponsor) {
+      const { visible } = await readJsonBody(request);
+      if (typeof visible !== "boolean") {
+        sendJson(response, 400, { error: "Informe se a campanha deve aparecer." });
+        return;
+      }
+      context.store.autonomousSponsor.visible = visible;
+      await writeStore(context.store);
+    } else {
+      sendJson(response, 404, { error: "Campanha não encontrada." });
+      return;
+    }
+    sendJson(response, 200, { sponsor: context.store.autonomousSponsor });
     return;
   }
 

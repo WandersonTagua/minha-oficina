@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=55" />
+    <link rel="stylesheet" href="/styles.css?v=56" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -821,6 +821,21 @@
               <p>Cadastros novos entram direto no plano grátis. Aqui aparecem apenas solicitações anteriores.</p>
               <div class="team-list" id="autonomousApplicationsList"></div>
             </article>
+            <article class="card team-card" id="autonomousSponsorAdmin" hidden>
+              <h2>Publicidade do Mecânico Autônomo</h2>
+              <p id="autonomousSponsorStatus" aria-live="polite"></p>
+              <form id="autonomousSponsorForm">
+                <label class="field">Nome do patrocinador
+                  <input name="sponsorName" maxlength="80" required />
+                </label>
+                <label class="field">Banner
+                  <input name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" required />
+                  <small>Formato recomendado: 16:9. JPG, PNG, WebP, MP4 ou WebM, até 10 MB.</small>
+                </label>
+                <button class="button button-primary" type="submit">Publicar banner</button>
+                <button class="button" id="toggleAutonomousSponsor" type="button" hidden></button>
+              </form>
+            </article>
             <div id="autonomousServicesPanel" hidden>
               <article class="card team-card">
                 <h2>Meus serviços</h2>
@@ -832,6 +847,11 @@
               <article class="card team-card service-inbox-card">
                 <h3>Serviços em andamento</h3>
                 <div class="service-list" id="autonomousServicesList"></div>
+              </article>
+              <article class="card team-card" id="autonomousSponsorBanner" hidden>
+                <p class="eyebrow">Publicidade</p>
+                <h3 id="autonomousSponsorName"></h3>
+                <div id="autonomousSponsorMedia"></div>
               </article>
               <details class="terms-box">
                 <summary>Versão Premium</summary>
@@ -977,6 +997,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=55"></script>
+    <script src="/app.js?v=56"></script>
   </body>
 </html>
