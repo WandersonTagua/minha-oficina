@@ -1,0 +1,123 @@
+const { Pool } = require("pg");
+
+class StorageUnavailableError extends Error {
+  constructor(code) {
+    super("Armazenamento persistente indisponível.");
+    this.code = code;
+  }
+}
+
+class StorageConflictError extends Error {}
+
+function createPostgresStorage(connectionString, createEmptyStore) {
+  let url;
+  try {
+    url = new URL(connectionString);
+    if (!["postgres:", "postgresql:"].includes(url.protocol)) throw new Error();
+  } catch {
+    throw new Error("DATABASE_URL precisa conter uma conexão PostgreSQL válida.");
+  }
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    url.searchParams.set("sslmode", "verify-full");
+    url.searchParams.delete("uselibpqcompat");
+  }
+  const pool = new Pool({ connectionString: url.href, max: 4, connectionTimeoutMillis: 8000 });
+  pool.on("error", (error) => console.error("PostgreSQL: conexão inativa perdida", error.code || "sem código"));
+  const revisions = new WeakMap();
+  let setup;
+
+  async function run(operation) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof StorageConflictError) throw error;
+      throw new StorageUnavailableError(error.code);
+    }
+  }
+
+  function initialize() {
+    setup ||= run(async () => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('minha_oficina_dev'))");
+        await client.query(`
+          CREATE SCHEMA IF NOT EXISTS minha_oficina_dev;
+          REVOKE ALL ON SCHEMA minha_oficina_dev FROM PUBLIC;
+          CREATE TABLE IF NOT EXISTS minha_oficina_dev.app_state (
+            id integer PRIMARY KEY CHECK (id = 1),
+            revision bigint NOT NULL DEFAULT 0,
+            payload jsonb NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS minha_oficina_dev.media (
+            name text PRIMARY KEY,
+            contents bytea NOT NULL
+          );
+          ALTER TABLE minha_oficina_dev.app_state ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE minha_oficina_dev.media ENABLE ROW LEVEL SECURITY;
+        `);
+        await client.query(
+          "INSERT INTO minha_oficina_dev.app_state (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
+          [JSON.stringify(createEmptyStore())],
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    }).catch((error) => {
+      setup = undefined;
+      throw error;
+    });
+    return setup;
+  }
+
+  return {
+    initialize,
+    async check() {
+      await initialize();
+      await run(async () => {
+        const { rowCount } = await pool.query("SELECT 1 FROM minha_oficina_dev.app_state WHERE id = 1");
+        if (!rowCount) throw new Error("Estado ausente.");
+      });
+    },
+    async read() {
+      await initialize();
+      return run(async () => {
+        const { rows: [row] } = await pool.query("SELECT revision, payload FROM minha_oficina_dev.app_state WHERE id = 1");
+        if (!row || !Array.isArray(row.payload?.users)) throw new Error("Estado inválido.");
+        revisions.set(row.payload, row.revision);
+        return row.payload;
+      });
+    },
+    async write(store) {
+      return run(async () => {
+        const { rows } = await pool.query(`
+          UPDATE minha_oficina_dev.app_state
+          SET payload = $1::jsonb, revision = revision + 1
+          WHERE id = 1 AND revision = $2
+          RETURNING revision
+        `, [JSON.stringify(store), revisions.get(store)]);
+        if (!rows.length) throw new StorageConflictError();
+        revisions.set(store, rows[0].revision);
+      });
+    },
+    async readMedia(name) {
+      await initialize();
+      const { rows } = await run(() => pool.query("SELECT contents FROM minha_oficina_dev.media WHERE name = $1", [name]));
+      return rows[0]?.contents || null;
+    },
+    async writeMedia(name, contents) {
+      await initialize();
+      await run(() => pool.query("INSERT INTO minha_oficina_dev.media (name, contents) VALUES ($1, $2)", [name, contents]));
+    },
+    async deleteMedia(name) {
+      await initialize();
+      await run(() => pool.query("DELETE FROM minha_oficina_dev.media WHERE name = $1", [name]));
+    },
+  };
+}
+
+module.exports = { createPostgresStorage, StorageConflictError, StorageUnavailableError };

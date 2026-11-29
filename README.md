@@ -76,6 +76,30 @@ código aleatório exclusivo e mantenha `DEV_SEED_ENABLED=false`. Use armazename
 persistente para conservar a conta após reinicializações. Depois de criar a
 conta, remova `OWNER_SETUP_KEY` do ambiente.
 
+### Persistência do ambiente de desenvolvimento
+
+No projeto de desenvolvimento do Supabase, abra **Connect → Session pooler**
+e copie a URI de conexão. Substitua o campo da senha pela senha do banco,
+codificando caracteres reservados da URL quando necessário. No Render, use
+**Environment** do serviço `minha-oficina-dev` para definir:
+
+- `STORAGE_BACKEND=postgres`
+- `DATABASE_URL` com a URI do **Session pooler**, salva como segredo
+- `DEV_SEED_ENABLED=false`
+
+Use **Save only** para salvar as variáveis antes de publicar a versão com
+suporte a PostgreSQL. O servidor cria o esquema privado `minha_oficina_dev` na
+primeira inicialização. A conta de conexão precisa poder criar esse esquema e
+suas tabelas. O endpoint `/api/health` deve indicar `storage: "postgres"` após o
+deploy. Em seguida, crie uma ordem fictícia, faça um novo deploy e confira se
+os mesmos usuários e a ordem continuam disponíveis.
+
+O primeiro uso do PostgreSQL cria um armazenamento vazio. O JSON temporário do
+Render e os vídeos que já estavam no disco local precisam de migração à parte
+para serem preservados. Exporte os dados de teste que precisar consultar
+antes da troca. A exportação do app exclui as credenciais. Novos cadastros,
+serviços, fotos e vídeos passam a ser gravados no PostgreSQL.
+
 ### Consulta de placa
 
 Para consultar a ficha técnica pela placa usando o mesmo endpoint agrupado do

@@ -3,12 +3,20 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const webPush = require("web-push");
+const { createPostgresStorage, StorageConflictError, StorageUnavailableError } = require("./postgres-storage");
 
 const port = Number(process.env.PORT || 4173);
 const host = process.env.HOST || "127.0.0.1";
 const root = __dirname;
 const dataFile = process.env.DATA_FILE || path.join(root, "data", "store.json");
 const mediaDir = process.env.MEDIA_DIR || path.join(path.dirname(dataFile), "media");
+const storageBackend = process.env.STORAGE_BACKEND?.trim() || "file";
+if (!["file", "postgres"].includes(storageBackend)) {
+  throw new Error("STORAGE_BACKEND precisa ser file ou postgres.");
+}
+const postgresStorage = storageBackend === "postgres"
+  ? createPostgresStorage(process.env.DATABASE_URL, createEmptyStore)
+  : null;
 const ownerSetupKey = String(process.env.OWNER_SETUP_KEY || "").trim();
 const devSeedKey = String(process.env.DEV_SEED_KEY || "").trim();
 const devSeedEnabledDefault = process.env.NODE_ENV === "production" ? "false" : "true";
@@ -69,7 +77,7 @@ const contentTypes = {
   ".ogv": "video/ogg",
 };
 
-ensureStore();
+if (!postgresStorage) ensureStore();
 
 function ensureStore() {
   fs.mkdirSync(path.dirname(dataFile), { recursive: true });
@@ -112,9 +120,9 @@ function createEmptyStore() {
   };
 }
 
-function readStore({ strict = false } = {}) {
+async function readStore({ strict = false, retryMigration = true } = {}) {
   try {
-    const store = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+    const store = postgresStorage ? await postgresStorage.read() : JSON.parse(fs.readFileSync(dataFile, "utf8"));
     if (strict && !Array.isArray(store.users)) throw new Error("Cadastro de usuários inválido.");
     store.users ||= [];
     store.organizations ||= [];
@@ -129,10 +137,11 @@ function readStore({ strict = false } = {}) {
     store.tv ||= createEmptyStore().tv;
     store.tv.queue ||= [];
     store.tv.playlist ||= [];
-    migrateStore(store);
+    if (migrateStore(store)) await writeStore(store);
     return store;
   } catch (error) {
-    if (strict) throw error;
+    if (retryMigration && error instanceof StorageConflictError) return readStore({ strict, retryMigration: false });
+    if (strict || postgresStorage) throw error;
     return createEmptyStore();
   }
 }
@@ -233,8 +242,11 @@ function migrateStore(store) {
       changed = true;
     }
     if (service.plate && service.vehicle) {
-      upsertVehicle(store, service.plate, service.vehicle, service.autonomous ? service.mechanicId : "");
-      changed = true;
+      const scope = service.autonomous ? service.mechanicId : "";
+      if (!findVehicle(store, service.plate, scope)) {
+        upsertVehicle(store, service.plate, service.vehicle, scope);
+        changed = true;
+      }
     }
   });
   (store.organizations || []).forEach((organization) => {
@@ -270,10 +282,11 @@ function migrateStore(store) {
       changed = true;
     }
   });
-  if (changed) writeStore(store);
+  return changed;
 }
 
-function writeStore(store) {
+async function writeStore(store) {
+  if (postgresStorage) return postgresStorage.write(store);
   const temporaryFile = `${dataFile}.tmp`;
   fs.writeFileSync(temporaryFile, JSON.stringify(store, null, 2), { mode: 0o600 });
   fs.renameSync(temporaryFile, dataFile);
@@ -381,20 +394,20 @@ function recordApplicationAccess(store, user, request) {
   });
 }
 
-function getVapidKeys(store) {
+async function getVapidKeys(store) {
   if (vapidPublicKey && vapidPrivateKey) {
     return { publicKey: vapidPublicKey, privateKey: vapidPrivateKey };
   }
   store.push ||= {};
   if (!store.push.vapid) {
     store.push.vapid = webPush.generateVAPIDKeys();
-    writeStore(store);
+    await writeStore(store);
   }
   return store.push.vapid;
 }
 
-function configureWebPush(store) {
-  const keys = getVapidKeys(store);
+async function configureWebPush(store) {
+  const keys = await getVapidKeys(store);
   webPush.setVapidDetails(vapidSubject, keys.publicKey, keys.privateKey);
   return keys;
 }
@@ -416,7 +429,7 @@ async function sendPushToUser(store, userId, payload) {
   const subscriptions = store.push?.subscriptions || [];
   const targets = subscriptions.filter((item) => item.userId === userId);
   if (!targets.length) return false;
-  configureWebPush(store);
+  await configureWebPush(store);
   const message = JSON.stringify(payload);
   const failedEndpoints = new Set();
   const results = await Promise.all(
@@ -431,11 +444,11 @@ async function sendPushToUser(store, userId, payload) {
     }),
   );
   if (failedEndpoints.size) {
-    const currentStore = readStore();
+    const currentStore = await readStore();
     currentStore.push.subscriptions = currentStore.push.subscriptions.filter(
       (item) => item.userId !== userId || !failedEndpoints.has(item.subscription.endpoint),
     );
-    writeStore(currentStore);
+    await writeStore(currentStore);
   }
   return results.includes(true);
 }
@@ -1298,7 +1311,7 @@ function subscriptionAccessError(organization) {
   return "Cadastro da oficina bloqueado. Fale com o responsável pela plataforma.";
 }
 
-function publicUser(user, store = readStore()) {
+function publicUser(user, store) {
   const organization = findOrganization(store, user.organizationId);
   return {
     id: user.id,
@@ -1421,13 +1434,13 @@ function readBinaryBody(request, maxBytes = 120_000_000) {
   });
 }
 
-function requireUser(request, response) {
+async function requireUser(request, response) {
   const session = getSession(request);
   if (!session) {
     sendJson(response, 401, { error: "Faça login para continuar." });
     return null;
   }
-  const store = readStore();
+  const store = await readStore();
   const user = store.users.find((item) => item.id === session.userId);
   if (!user) {
     sendJson(response, 401, { error: "Sua sessão não é mais válida." });
@@ -1533,8 +1546,14 @@ function extensionForContentType(contentType) {
 }
 
 async function handleApi(request, response, pathname) {
+  if (request.method === "GET" && pathname === "/api/health") {
+    if (postgresStorage) await postgresStorage.check();
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, { ok: true, storage: storageBackend });
+    return;
+  }
   if (request.method === "GET" && pathname === "/api/tv") {
-    const store = readStore();
+    const store = await readStore();
     const params = new URL(request.url, `http://${request.headers.host}`).searchParams;
     const organization = (store.organizations || []).find((item) => item.slug === params.get("org"));
     const tv = { ...(organization?.tv || store.tv || createEmptyStore().tv) };
@@ -1564,11 +1583,11 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 403, { error: "Chave de teste inválida." });
       return;
     }
-    const store = readStore();
+    const store = await readStore();
     const seeded = seedTestData(store, {
       reset: body.reset === true || params.get("reset") === "1",
     });
-    writeStore(store);
+    await writeStore(store);
     sendJson(response, 200, seeded);
     return;
   }
@@ -1577,7 +1596,7 @@ async function handleApi(request, response, pathname) {
     response.setHeader("Cache-Control", "no-store");
     const setupEnabled = ownerSetupKey.length >= 32 && !devSeedEnabled;
     if (request.method === "GET") {
-      const enabled = setupEnabled && readStore({ strict: true }).users.length === 0;
+      const enabled = setupEnabled && (await readStore({ strict: true })).users.length === 0;
       sendJson(response, 200, { enabled });
       return;
     }
@@ -1590,7 +1609,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const body = await readJsonBody(request);
-    const store = readStore({ strict: true });
+    const store = await readStore({ strict: true });
     if (store.users.length !== 0) {
       sendJson(response, 409, { error: "Configuração inicial já concluída. Entre com sua conta." });
       return;
@@ -1613,7 +1632,7 @@ async function handleApi(request, response, pathname) {
     const user = createUser({ name, email, password, role: "owner" });
     store.users.push(user);
     recordApplicationAccess(store, user, request);
-    writeStore(store);
+    await writeStore(store);
     clearLoginAttempts(request);
     createSession(response, user.id, request);
     sendJson(response, 201, { user: publicUser(user, store) });
@@ -1630,7 +1649,7 @@ async function handleApi(request, response, pathname) {
   const inviteSubmitMatch = pathname.match(/^\/api\/registration-invites\/([^/]+)\/submit$/);
   if (request.method === "POST" && inviteSubmitMatch) {
     const body = await readJsonBody(request);
-    const store = readStore();
+    const store = await readStore();
     const token = sanitizeText(decodeURIComponent(inviteSubmitMatch[1]), 120);
     const invite = (store.registrationInvites || []).find((item) => item.token === token);
     if (!invite || invite.status !== "open") {
@@ -1673,7 +1692,7 @@ async function handleApi(request, response, pathname) {
     invite.status = "submitted";
     invite.submission = submission;
     invite.submittedAt = new Date().toISOString();
-    writeStore(store);
+    await writeStore(store);
     sendJson(response, 200, { ok: true });
     return;
   }
@@ -1693,7 +1712,7 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 400, { error: "Informe nome, e-mail, senha de 8 a 128 caracteres e aceite os termos." });
       return;
     }
-    const store = readStore();
+    const store = await readStore();
     store.autonomousApplications ||= [];
     if (store.users.some((user) => user.email === email) || store.autonomousApplications.some((application) => application.email === email)) {
       sendJson(response, 409, { error: "Já existe uma conta ou solicitação para este e-mail." });
@@ -1703,7 +1722,7 @@ async function handleApi(request, response, pathname) {
       id: crypto.randomUUID(), name, email, passwordData: hashPassword(password),
       submittedAt: new Date().toISOString(), termsVersion,
     });
-    writeStore(store);
+    await writeStore(store);
     sendJson(response, 201, { ok: true });
     return;
   }
@@ -1714,7 +1733,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const body = await readJsonBody(request);
-    const store = readStore();
+    const store = await readStore();
     const user = store.users.find((item) => item.email === normalizeEmail(body.email));
     if (!user || !passwordMatches(String(body.password || ""), user)) {
       recordFailedLogin(request);
@@ -1735,7 +1754,7 @@ async function handleApi(request, response, pathname) {
     }
     clearLoginAttempts(request);
     recordApplicationAccess(store, user, request);
-    writeStore(store);
+    await writeStore(store);
     createSession(response, user.id, request);
     sendJson(response, 200, { user: publicUser(user, store) });
     return;
@@ -1748,12 +1767,12 @@ async function handleApi(request, response, pathname) {
   }
 
   if (request.method === "GET" && pathname === "/api/auth/me") {
-    const context = requireUser(request, response);
+    const context = await requireUser(request, response);
     if (context) sendJson(response, 200, { user: publicUser(context.user, context.store) });
     return;
   }
 
-  const context = requireUser(request, response);
+  const context = await requireUser(request, response);
   if (!context) return;
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
     && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services"
@@ -1788,7 +1807,7 @@ async function handleApi(request, response, pathname) {
       }
       applications.splice(index, 1);
       recordAudit(context.store, context.user, `autonomous.${applicationAction[2]}`, { targetId: application.id });
-      writeStore(context.store);
+      await writeStore(context.store);
     }
     sendJson(response, 200, {
       applications: applications.map(({ id, name, email, submittedAt }) => ({ id, name, email, submittedAt })),
@@ -1813,7 +1832,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     setUserPassword(context.user, newPassword);
-    writeStore(context.store);
+    await writeStore(context.store);
     invalidateUserSessions(context.user.id, context.session.token);
     sendJson(response, 200, { ok: true });
     return;
@@ -1827,13 +1846,13 @@ async function handleApi(request, response, pathname) {
     const date = new Date().toISOString().slice(0, 10);
     const scope = context.user.role === "owner" ? "plataforma" : organizationSlug(context.store, context.user.organizationId) || "oficina";
     recordAudit(context.store, context.user, "data.exported", { organizationId: context.user.organizationId });
-    writeStore(context.store);
+    await writeStore(context.store);
     sendJsonDownload(response, `minha-oficina-backup-${scope}-${date}.json`, backupForUser(context.store, context.user));
     return;
   }
 
   if (request.method === "GET" && pathname === "/api/push/public-key") {
-    const keys = configureWebPush(context.store);
+    const keys = await configureWebPush(context.store);
     sendJson(response, 200, { publicKey: keys.publicKey });
     return;
   }
@@ -1858,7 +1877,7 @@ async function handleApi(request, response, pathname) {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
-    writeStore(context.store);
+    await writeStore(context.store);
     sendJson(response, 200, { ok: true });
     return;
   }
@@ -1871,7 +1890,7 @@ async function handleApi(request, response, pathname) {
     context.store.push.subscriptions = context.store.push.subscriptions.filter(
       (item) => item.subscription.endpoint !== endpoint || item.userId !== context.user.id,
     );
-    writeStore(context.store);
+    await writeStore(context.store);
     sendJson(response, 200, { ok: true });
     return;
   }
@@ -1954,7 +1973,7 @@ async function handleApi(request, response, pathname) {
         target.profile.shop = organization.name;
       }
     }
-    writeStore(context.store);
+    await writeStore(context.store);
     const users = context.user.role === "owner"
       ? context.store.users.filter((user) => user.role === "manager")
       : context.store.users.filter((user) => ["employee", "reception"].includes(user.role) && user.organizationId === context.user.organizationId);
@@ -1977,7 +1996,7 @@ async function handleApi(request, response, pathname) {
     };
     context.store.registrationInvites ||= [];
     context.store.registrationInvites.push(invite);
-    writeStore(context.store);
+    await writeStore(context.store);
     const isLocalHost = /^localhost(:|$)|^127\.0\.0\.1(:|$)/.test(String(request.headers.host || ""));
     const protocol = request.headers["x-forwarded-proto"] || (isLocalHost ? "http" : "https");
     const hostName = request.headers["x-forwarded-host"] || request.headers.host;
@@ -1995,7 +2014,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const body = await readJsonBody(request);
-    context.store = readStore();
+    context.store = await readStore();
     const invite = (context.store.registrationInvites || []).find((item) => item.id === inviteApproveMatch[1]);
     if (!invite || invite.status !== "submitted" || !invite.submission) {
       sendJson(response, 404, { error: "Cadastro pendente não encontrado." });
@@ -2007,7 +2026,7 @@ async function handleApi(request, response, pathname) {
       invite.rejectedAt = new Date().toISOString();
       invite.submission = null;
       recordAudit(context.store, context.user, "registration.rejected", { targetId: invite.id });
-      writeStore(context.store);
+      await writeStore(context.store);
       const users = context.store.users.filter((user) => user.role === "manager").map((user) => publicTeamUser(user, context.store));
       sendJson(response, 200, { users, invites: context.store.registrationInvites.map(publicRegistrationInvite) });
       return;
@@ -2054,7 +2073,7 @@ async function handleApi(request, response, pathname) {
       targetId: user.id,
       plan,
     });
-    writeStore(context.store);
+    await writeStore(context.store);
     const users = context.store.users.filter((item) => item.role === "manager").map((item) => publicTeamUser(item, context.store));
     sendJson(response, 200, { users, invites: context.store.registrationInvites.map(publicRegistrationInvite) });
     return;
@@ -2063,7 +2082,7 @@ async function handleApi(request, response, pathname) {
   if (request.method === "POST" && pathname === "/api/team") {
     if (!ensureTeamAccess(context.user, response)) return;
     const body = await readJsonBody(request);
-    context.store = readStore();
+    context.store = await readStore();
     const name = sanitizeText(body.name, 100);
     const email = normalizeEmail(body.email);
     const password = String(body.password || "");
@@ -2137,7 +2156,7 @@ async function handleApi(request, response, pathname) {
       profile,
     });
     context.store.users.push(user);
-    writeStore(context.store);
+    await writeStore(context.store);
     sendJson(response, 201, { user: publicTeamUser(user, context.store) });
     return;
   }
@@ -2200,7 +2219,7 @@ async function handleApi(request, response, pathname) {
       targetId: organization.id,
       plan: organization.subscription.plan,
     });
-    writeStore(context.store);
+    await writeStore(context.store);
     const users = context.store.users
       .filter((user) => user.role === "manager")
       .map((user) => publicTeamUser(user, context.store));
@@ -2223,7 +2242,7 @@ async function handleApi(request, response, pathname) {
       organizationId: organization.id,
       targetId: organization.id,
     });
-    writeStore(context.store);
+    await writeStore(context.store);
     const date = new Date().toISOString().slice(0, 10);
     sendJsonDownload(
       response,
@@ -2290,19 +2309,21 @@ async function handleApi(request, response, pathname) {
     context.store.push.subscriptions = (context.store.push?.subscriptions || []).filter(
       (item) => item.organizationId !== organizationId && !removedUserIds.has(item.userId),
     );
-    writeStore(context.store);
+    await writeStore(context.store);
     const retainedMediaUrls = new Set([
       ...(context.store.tv?.playlist || []).map((item) => item.url),
       ...context.store.organizations.flatMap((item) => (item.tv?.playlist || []).map((media) => media.url)),
     ]);
-    removedMediaUrls.forEach((url) => {
-      if (retainedMediaUrls.has(url)) return;
+    for (const url of removedMediaUrls) {
+      if (retainedMediaUrls.has(url)) continue;
+      const name = path.basename(url);
       try {
-        fs.unlinkSync(path.join(mediaDir, path.basename(url)));
+        if (postgresStorage) await postgresStorage.deleteMedia(name);
+        else fs.unlinkSync(path.join(mediaDir, name));
       } catch {
         // O arquivo pode já ter sido removido; a exclusão dos demais dados continua.
       }
-    });
+    }
     const users = context.store.users
       .filter((user) => user.role === "manager")
       .map((user) => publicTeamUser(user, context.store));
@@ -2372,7 +2393,7 @@ async function handleApi(request, response, pathname) {
       service.status = service.pausedFromStatus || "running";
       service.resumedAt = new Date().toISOString();
     });
-    writeStore(context.store);
+    await writeStore(context.store);
     const queue = availableAttendanceQueue(context.store, context.user.organizationId).map(publicAttendance);
     const mine = attendanceQueue(context.store, context.user.organizationId).map(publicAttendance).find((entry) => entry.userId === context.user.id) || null;
     sendJson(response, 200, { queue, mine });
@@ -2399,7 +2420,7 @@ async function handleApi(request, response, pathname) {
       changed = true;
       return { ...entry, active: false, checkedOutAt: new Date().toISOString() };
     });
-    if (changed) writeStore(context.store);
+    if (changed) await writeStore(context.store);
     const queue = availableAttendanceQueue(context.store, context.user.organizationId).map(publicAttendance);
     const mine = attendanceQueue(context.store, context.user.organizationId).map(publicAttendance).find((entry) => entry.userId === context.user.id) || null;
     sendJson(response, 200, { queue, mine });
@@ -2434,9 +2455,9 @@ async function handleApi(request, response, pathname) {
         sendJson(response, 200, { found: true, homolog: true, source: apiVehicle.source, vehicle: apiVehicle });
         return;
       }
-      const store = readStore();
+      const store = await readStore();
       const vehicle = upsertVehicle(store, plate, apiVehicle, scope);
-      writeStore(store);
+      await writeStore(store);
       sendJson(response, 200, { found: true, source: vehicle.source || "api", vehicle });
       return;
     }
@@ -2486,7 +2507,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const body = await readJsonBody(request);
-    const store = readStore();
+    const store = await readStore();
     const requestId = sanitizeText(body.requestId, 80);
     if (requestId && store.services.some((service) => service.autonomous
       && service.mechanicId === context.user.id && service.startRequestId === requestId)) {
@@ -2515,7 +2536,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     store.services.push(service);
-    writeStore(store);
+    await writeStore(store);
     sendJson(response, 201, servicesPayload(store, context.user));
     return;
   }
@@ -2564,13 +2585,13 @@ async function handleApi(request, response, pathname) {
       timeLog: {},
     };
     context.store.services.push(service);
-    writeStore(context.store);
+    await writeStore(context.store);
     await sendPushToUser(context.store, mechanic.id, {
       title: "Novo serviço recebido",
       body: `${context.user.name} enviou: ${title}`,
       url: "/",
       serviceId: service.id,
-    });
+    }).catch(() => {});
     sendJson(response, 201, servicesPayload(context.store, context.user));
     return;
   }
@@ -2579,7 +2600,7 @@ async function handleApi(request, response, pathname) {
     const [, , , id, action] = pathname.split("/");
     const isAutonomousFinish = request.method === "POST" && action === "finish" && context.user.role === "autonomous";
     const finishBody = isAutonomousFinish ? await readJsonBody(request) : null;
-    if (isAutonomousFinish) context.store = readStore();
+    if (isAutonomousFinish) context.store = await readStore();
     const service = (context.store.services || []).find((item) => item.id === id);
     if (!service || (service.autonomous
       ? context.user.role !== "autonomous" || service.mechanicId !== context.user.id
@@ -2604,7 +2625,7 @@ async function handleApi(request, response, pathname) {
         });
         return;
       }
-      writeStore(context.store);
+      await writeStore(context.store);
       sendJson(response, 200, servicesPayload(context.store, context.user));
       return;
     }
@@ -2628,7 +2649,7 @@ async function handleApi(request, response, pathname) {
         photo: photo.startsWith("data:image/") ? photo.slice(0, 6_000_000) : "",
         createdAt: new Date().toISOString(),
       });
-      writeStore(context.store);
+      await writeStore(context.store);
       sendJson(response, 200, servicesPayload(context.store, context.user));
       return;
     }
@@ -2646,7 +2667,7 @@ async function handleApi(request, response, pathname) {
       service.resumedAt = new Date().toISOString();
       service.timeLog ||= {};
       service.timeLog.lastResumedAt = service.resumedAt;
-      writeStore(context.store);
+      await writeStore(context.store);
       sendJson(response, 200, servicesPayload(context.store, context.user));
       return;
     }
@@ -2673,7 +2694,7 @@ async function handleApi(request, response, pathname) {
       service.timeLog.rejectedAt = service.rejectedAt;
       moveMechanicToEndOfQueue(context.store, context.user.id);
       service.timeLog.returnedToQueueAt = new Date().toISOString();
-      writeStore(context.store);
+      await writeStore(context.store);
       sendJson(response, 200, servicesPayload(context.store, context.user));
       return;
     }
@@ -2708,7 +2729,7 @@ async function handleApi(request, response, pathname) {
         moveMechanicToEndOfQueue(context.store, context.user.id);
         service.timeLog.returnedToQueueAt = new Date().toISOString();
       }
-      writeStore(context.store);
+      await writeStore(context.store);
       sendJson(response, 200, servicesPayload(context.store, context.user));
       return;
     }
@@ -2724,7 +2745,7 @@ async function handleApi(request, response, pathname) {
       service.timeLog ||= {};
       service.timeLog.approvalPausedAt = service.approvalPausedAt;
       service.timeLog.returnedToQueueAt = new Date().toISOString();
-      writeStore(context.store);
+      await writeStore(context.store);
       sendJson(response, 200, servicesPayload(context.store, context.user));
       return;
     }
@@ -2742,7 +2763,7 @@ async function handleApi(request, response, pathname) {
       service.approvedAt = new Date().toISOString();
       service.timeLog ||= {};
       service.timeLog.approvedAt = service.approvedAt;
-      writeStore(context.store);
+      await writeStore(context.store);
       const notificationSent = await sendPushToUser(context.store, service.mechanicId, {
         title: "Serviço aprovado pelo cliente",
         body: `${service.title}. Abra o Minha Oficina para retomar.`,
@@ -2750,7 +2771,7 @@ async function handleApi(request, response, pathname) {
         serviceId: service.id,
         alert: true,
       }).catch(() => false);
-      sendJson(response, 200, { ...servicesPayload(readStore(), context.user), notificationSent });
+      sendJson(response, 200, { ...servicesPayload(await readStore(), context.user), notificationSent });
       return;
     }
   }
@@ -2767,7 +2788,7 @@ async function handleApi(request, response, pathname) {
     } else {
       context.store.tv = settings;
     }
-    writeStore(context.store);
+    await writeStore(context.store);
     sendJson(response, 200, { tv: settings });
     return;
   }
@@ -2790,8 +2811,9 @@ async function handleApi(request, response, pathname) {
     const title = sanitizeText(new URL(request.url, `http://${request.headers.host}`).searchParams.get("title"), 120);
     const id = crypto.randomUUID();
     const fileName = `${id}${extension}`;
-    const filePath = path.join(mediaDir, fileName);
-    fs.writeFileSync(filePath, await readBinaryBody(request), { mode: 0o600 });
+    const contents = await readBinaryBody(request);
+    if (postgresStorage) await postgresStorage.writeMedia(fileName, contents);
+    else fs.writeFileSync(path.join(mediaDir, fileName), contents, { mode: 0o600 });
     const media = {
       id,
       type: "video",
@@ -2825,7 +2847,7 @@ async function handleApi(request, response, pathname) {
     }
     context.user.tools ||= [];
     context.user.tools.push(tool);
-    writeStore(context.store);
+    await writeStore(context.store);
     sendJson(response, 201, { tool });
     return;
   }
@@ -2844,13 +2866,13 @@ async function handleApi(request, response, pathname) {
         return;
       }
       context.user.tools = context.user.tools.map((item) => (item.id === id ? tool : item));
-      writeStore(context.store);
+      await writeStore(context.store);
       sendJson(response, 200, { tool });
       return;
     }
     if (request.method === "DELETE") {
       context.user.tools = context.user.tools.filter((tool) => tool.id !== id);
-      writeStore(context.store);
+      await writeStore(context.store);
       sendJson(response, 200, { ok: true });
       return;
     }
@@ -2858,7 +2880,7 @@ async function handleApi(request, response, pathname) {
 
   if (request.method === "PUT" && pathname === "/api/profile") {
     const body = await readJsonBody(request);
-    context.store = readStore();
+    context.store = await readStore();
     const currentUser = context.store.users.find((user) => user.id === context.user.id);
     if (!currentUser || currentUser.active === false) {
       sendJson(response, 403, { error: "Seu acesso está indisponível." });
@@ -2904,33 +2926,33 @@ async function handleApi(request, response, pathname) {
         organization.location.radiusMeters = 150;
       }
     }
-    writeStore(context.store);
-    sendJson(response, 200, { user: publicUser(context.user) });
+    await writeStore(context.store);
+    sendJson(response, 200, { user: publicUser(context.user, context.store) });
     return;
   }
 
   sendJson(response, 404, { error: "Rota não encontrada." });
 }
 
-function serveStatic(response, pathname) {
+async function serveStatic(response, pathname) {
   if (pathname.startsWith("/cadastro/")) {
     pathname = "/index.html";
   }
   if (pathname.startsWith("/media/")) {
     const fileName = path.basename(pathname);
-    const filePath = path.join(mediaDir, fileName);
-    fs.readFile(filePath, (error, data) => {
-      if (error) {
-        sendJson(response, 404, { error: "Mídia não encontrada." });
-        return;
-      }
-      response.writeHead(200, {
-        "Content-Type": contentTypes[path.extname(filePath)] || "application/octet-stream",
-        "Cache-Control": "public, max-age=86400",
-        "X-Content-Type-Options": "nosniff",
-      });
-      response.end(data);
+    const data = postgresStorage
+      ? await postgresStorage.readMedia(fileName)
+      : await fs.promises.readFile(path.join(mediaDir, fileName)).catch(() => null);
+    if (!data) {
+      sendJson(response, 404, { error: "Mídia não encontrada." });
+      return;
+    }
+    response.writeHead(200, {
+      "Content-Type": contentTypes[path.extname(fileName)] || "application/octet-stream",
+      "Cache-Control": "public, max-age=86400",
+      "X-Content-Type-Options": "nosniff",
     });
+    response.end(data);
     return;
   }
 
@@ -2973,11 +2995,20 @@ const server = http.createServer(async (request, response) => {
     if (pathname.startsWith("/api/")) {
       await handleApi(request, response, pathname);
     } else if (request.method === "GET") {
-      serveStatic(response, pathname);
+      await serveStatic(response, pathname);
     } else {
       sendJson(response, 405, { error: "Método não permitido." });
     }
   } catch (error) {
+    if (error instanceof StorageConflictError) {
+      sendJson(response, 409, { error: "Outro pedido salvou alterações ao mesmo tempo. Tente novamente." });
+      return;
+    }
+    if (error instanceof StorageUnavailableError) {
+      console.error("PostgreSQL: armazenamento indisponível", error.code || "sem código");
+      sendJson(response, 503, { error: "O armazenamento está temporariamente indisponível. Tente novamente." });
+      return;
+    }
     const status = error.message === "BODY_TOO_LARGE" ? 413 : 400;
     sendJson(response, status, {
       error: status === 413 ? "A imagem ou requisição é muito grande." : "Não foi possível processar a solicitação.",
@@ -2986,8 +3017,14 @@ const server = http.createServer(async (request, response) => {
 });
 
 if (require.main === module) {
-  server.listen(port, host, () => {
-    console.log(`Minha Oficina disponível em http://${host}:${port}`);
+  const ready = postgresStorage ? readStore({ strict: true }) : Promise.resolve();
+  ready.then(() => {
+    server.listen(port, host, () => {
+      console.log(`Minha Oficina disponível em http://${host}:${port}`);
+    });
+  }).catch((error) => {
+    console.error("Não foi possível iniciar o armazenamento PostgreSQL", error.code || "sem código");
+    process.exit(1);
   });
 }
 
