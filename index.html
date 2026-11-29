@@ -72,7 +72,28 @@
             </label>
             <p class="form-error" id="loginError"></p>
             <button class="button button-primary auth-submit" id="loginSubmit" type="submit">Entrar na minha conta</button>
+            <button class="button button-secondary" id="openAutonomousApplication" type="button">Solicitar acesso ao Mechanical Tom</button>
             <p class="legal-links"><a href="/termos" target="_blank">Termos de uso</a><span>•</span><a href="/privacidade" target="_blank">Política de privacidade</a></p>
+          </form>
+          <form class="auth-form" id="autonomousApplicationForm" hidden>
+            <h2>Cadastro no Mechanical Tom</h2>
+            <p>Solicite acesso para registrar e acompanhar seus serviços como mecânico autônomo.</p>
+            <label class="field">Nome completo
+              <input name="name" autocomplete="name" maxlength="100" required />
+            </label>
+            <label class="field">E-mail
+              <input name="email" type="email" autocomplete="section-autonomo email" maxlength="254" required />
+            </label>
+            <label class="field">Senha
+              <input name="password" type="password" autocomplete="section-autonomo new-password" minlength="8" maxlength="128" required />
+            </label>
+            <label class="checkbox-field">
+              <input name="termsAccepted" type="checkbox" required />
+              <span>Li e aceito os <a href="/termos" target="_blank" rel="noopener">termos de uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">política de privacidade</a>.</span>
+            </label>
+            <p class="form-error" id="autonomousApplicationMessage" role="status"></p>
+            <button class="button button-primary" type="submit">Enviar solicitação</button>
+            <button class="button button-secondary" id="closeAutonomousApplication" type="button">Voltar para o login</button>
           </form>
           <form class="auth-form" id="inviteRegisterForm" hidden>
             <div>
@@ -198,6 +219,10 @@
           <button class="nav-item" data-section="attendance">
             <span class="nav-icon">◷</span>
             Início
+          </button>
+          <button class="nav-item" data-section="mechanicalTom" hidden>
+            <span class="nav-icon">⚙</span>
+            Mechanical Tom
           </button>
           <button class="nav-item" data-section="serviceHistory">
             <span class="nav-icon">▤</span>
@@ -779,11 +804,35 @@
           </div>
         </section>
 
+        <section class="page-section" id="mechanicalTomSection">
+          <div class="attendance-mobile">
+            <article class="card team-card" id="autonomousApplicationsPanel" hidden>
+              <h2>Solicitações do Mechanical Tom</h2>
+              <div class="team-list" id="autonomousApplicationsList"></div>
+            </article>
+            <div id="autonomousServicesPanel" hidden>
+              <article class="card team-card">
+                <h2>Meus serviços</h2>
+                <button class="button button-primary" id="openAutonomousService" type="button" aria-expanded="false"
+                  aria-controls="autonomousServiceForm">Iniciar serviço</button>
+                <div id="autonomousServiceForm" hidden></div>
+              </article>
+              <article class="card team-card service-inbox-card">
+                <h3>Serviços em andamento</h3>
+                <div class="service-list" id="autonomousServicesList"></div>
+              </article>
+            </div>
+          </div>
+        </section>
+
         <section class="page-section" id="serviceHistorySection">
           <div class="attendance-mobile">
             <span class="eyebrow">SERVIÇOS</span>
             <h2>Histórico de serviços</h2>
             <p>Serviços finalizados ou rejeitados ficam registrados aqui.</p>
+            <label class="field" id="autonomousHistorySearch" hidden>Pesquisar por placa
+              <input id="autonomousHistoryPlate" type="search" placeholder="Ex.: ABC1D23" />
+            </label>
             <div class="card team-card service-inbox-card">
               <h3>Registros</h3>
               <div class="service-list" id="serviceHistoryList"></div>
@@ -896,6 +945,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=40"></script>
+    <script src="/app.js?v=41"></script>
   </body>
 </html>

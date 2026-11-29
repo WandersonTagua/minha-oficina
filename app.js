@@ -249,6 +249,8 @@ function showAuth() {
   elements.loginError.textContent = "";
   elements.subscriptionNotice.hidden = true;
   showInviteRegister(Boolean(state.inviteToken));
+  document.querySelector("#autonomousApplicationForm").reset();
+  resetAutonomousServiceForm();
 }
 
 function findInviteTokenFromUrl() {
@@ -263,10 +265,101 @@ function showInviteRegister(show) {
   elements.loginForm.classList.toggle("active", !show);
   elements.inviteRegisterForm.hidden = !show;
   elements.inviteRegisterForm.classList.toggle("active", show);
+  const autonomousForm = document.querySelector("#autonomousApplicationForm");
+  autonomousForm.hidden = true;
+  autonomousForm.classList.remove("active");
+}
+
+function showAutonomousApplication() {
+  const form = document.querySelector("#autonomousApplicationForm");
+  document.querySelector("#autonomousApplicationMessage").textContent = "";
+  elements.loginForm.hidden = true;
+  elements.loginForm.classList.remove("active");
+  form.hidden = false;
+  form.classList.add("active");
+  form.elements.name.focus();
+}
+
+async function submitAutonomousApplication(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('[type="submit"]');
+  const message = document.querySelector("#autonomousApplicationMessage");
+  button.disabled = true;
+  try {
+    await api("/api/mechanical-tom/applications", {
+      method: "POST",
+      body: JSON.stringify({
+        name: form.elements.name.value,
+        email: form.elements.email.value,
+        password: form.elements.password.value,
+        termsAccepted: form.elements.termsAccepted.checked,
+      }),
+    });
+    form.reset();
+    message.textContent = "Solicitação enviada. Aguarde a liberação pelo responsável pelo aplicativo.";
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function refreshAutonomousApplications(applicationId, action) {
+  const owner = state.user;
+  const list = document.querySelector("#autonomousApplicationsList");
+  try {
+    const route = "/api/mechanical-tom/applications";
+    const { applications } = action
+      ? await api(`${route}/${applicationId}/${action}`, { method: "POST" })
+      : await api(route, { cache: "no-store" });
+    if (state.user !== owner) return;
+    list.replaceChildren();
+    if (!applications.length) {
+      list.append(createElement("p", "tool-card-subtitle", "Nenhuma solicitação pendente."));
+    }
+    for (const application of applications) {
+      const card = createElement("article", "client-office-card");
+      card.append(createElement("strong", "", application.name));
+      card.append(createElement("small", "service-meta", application.email));
+      const buttons = createElement("div", "service-actions");
+      for (const [label, decision] of [["Liberar acesso", "approve"], ["Rejeitar", "reject"]]) {
+        const button = createElement("button", "button button-secondary", label);
+        button.type = "button";
+        button.addEventListener("click", () => refreshAutonomousApplications(application.id, decision));
+        buttons.append(button);
+      }
+      card.append(buttons);
+      list.append(card);
+    }
+    if (action) showToast(action === "approve" ? "Acesso liberado." : "Solicitação rejeitada.");
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+function resetAutonomousServiceForm() {
+  const container = document.querySelector("#autonomousServiceForm");
+  container.replaceChildren();
+  container.hidden = true;
+  document.querySelector("#openAutonomousService").setAttribute("aria-expanded", "false");
+}
+
+function toggleAutonomousServiceForm() {
+  const container = document.querySelector("#autonomousServiceForm");
+  if (!container.hidden) {
+    resetAutonomousServiceForm();
+    return;
+  }
+  container.append(createPendingServiceCard());
+  container.hidden = false;
+  document.querySelector("#openAutonomousService").setAttribute("aria-expanded", "true");
+  container.querySelector('[name="title"]').focus();
 }
 
 function showOwnerSetup(enabled) {
   elements.loginForm.dataset.ownerSetup = String(enabled);
+  document.querySelector("#openAutonomousApplication").hidden = enabled;
   document.querySelector("#loginEyebrow").textContent = enabled ? "CONFIGURAÇÃO INICIAL" : "BEM-VINDO DE VOLTA";
   document.querySelector("#loginTitle").textContent = enabled ? "Crie a conta do dono" : "Acesse sua oficina";
   document.querySelector("#loginDescription").textContent = enabled
@@ -490,6 +583,12 @@ async function loadApp() {
 
 async function refreshRoleData() {
   setupRoleUi();
+  if (state.user.role === "autonomous") {
+    setServicesFromPayload(await api("/api/services"));
+    showSection("mechanicalTom");
+    renderServices();
+    return;
+  }
   if (state.user.role === "employee") {
     const [{ tools }, attendance, services] = await Promise.all([
       api("/api/tools"),
@@ -837,14 +936,18 @@ function setupRoleUi() {
       ? ["home", "inventory", "profile", "tv", "team", "security"]
       : ["home", "inventory", "profile", "tv", "security"];
     const employeeSections = ["inventory", "attendance", "serviceHistory", "security"];
-    const ownerSections = ["team", "security"];
+    const ownerSections = ["team", "security", "mechanicalTom"];
     const visible =
       (role === "owner" && ownerSections.includes(section)) ||
       (isOperationalRole(role) && managerSections.includes(section)) ||
-      (role === "employee" && employeeSections.includes(section));
+      (role === "employee" && employeeSections.includes(section)) ||
+      (role === "autonomous" && ["mechanicalTom", "serviceHistory", "security"].includes(section));
     button.hidden = !visible || (button.hasAttribute("data-owner-only") && role !== "owner");
     if (role !== "owner" && button.dataset.teamMode === "create") button.hidden = true;
   });
+  document.querySelector("#autonomousApplicationsPanel").hidden = role !== "owner";
+  document.querySelector("#autonomousServicesPanel").hidden = role !== "autonomous";
+  document.querySelector("#autonomousHistorySearch").hidden = role !== "autonomous";
   document.querySelector('[data-section="attendance"]').style.order = role === "employee" ? "-1" : "";
   document.querySelector('[data-section="inventory"]').style.order = role === "employee" ? "1" : "";
 
@@ -1454,11 +1557,14 @@ function renderPlateSearchResults() {
 }
 
 function createPendingServiceCard(service) {
-  const card = createServiceSummary(service);
+  const card = service ? createServiceSummary(service) : document.createElement("div");
   card.classList.add("service-pending-card");
   const form = createElement("form", "service-response-form");
-  form.dataset.serviceId = service.id;
+  form.dataset.serviceId = service?.id || "";
+  if (!service) form.dataset.startRequestId = crypto.randomUUID();
   form.innerHTML = `
+    ${service ? "" : `<label class="field"><span>Descrição do serviço</span>
+      <input name="title" type="text" maxlength="140" minlength="3" required /></label>`}
     <label class="field">
       <span>Placa do veículo</span>
       <input name="plate" type="text" placeholder="ABC1D23" required />
@@ -1496,16 +1602,16 @@ function createPendingServiceCard(service) {
       <span>Foto do painel em funcionamento</span>
       <input name="dashboardPhoto" type="file" accept="image/*" required />
     </label>
-    <label class="field">
+    ${service ? `<label class="field">
       <span>Motivo da rejeição</span>
       <textarea name="rejectionReason" rows="3" placeholder="Para rejeitar, preencha apenas o motivo"></textarea>
-    </label>
+    </label>` : ""}
     <div class="service-actions">
-      <button class="button button-primary" type="submit">Aceitar serviço</button>
-      <button class="button button-secondary" type="button" data-reject-service>Rejeitar</button>
+      <button class="button button-primary" type="submit">${service ? "Aceitar serviço" : "Iniciar serviço"}</button>
+      ${service ? '<button class="button button-secondary" type="button" data-reject-service>Rejeitar</button>' : ""}
     </div>
   `;
-  form.addEventListener("submit", (event) => acceptService(event, service.id));
+  form.addEventListener("submit", (event) => acceptService(event, service?.id));
   form.querySelector("[data-lookup-vehicle]").addEventListener("click", () => lookupVehicleForForm(form));
   form.elements.plate.addEventListener("input", () => {
     const details = form.querySelector("[data-vehicle-details]");
@@ -1514,7 +1620,7 @@ function createPendingServiceCard(service) {
     form.querySelector("[data-vehicle-status]").textContent = "Pesquise pela placa ou preencha os dados manualmente.";
     delete form.dataset.vehicleSource;
   });
-  form.querySelector("[data-reject-service]").addEventListener("click", () => rejectService(form, service.id));
+  form.querySelector("[data-reject-service]")?.addEventListener("click", () => rejectService(form, service.id));
   card.append(form);
   return card;
 }
@@ -1547,7 +1653,8 @@ function createRunningServiceCard(service) {
   approvalPauseButton.type = "button";
   approvalPauseButton.addEventListener("click", () => pauseServiceForApproval(service.id));
   const actions = createElement("div", "service-actions");
-  actions.append(finishButton, approvalPauseButton);
+  actions.append(finishButton);
+  if (state.user?.role !== "autonomous") actions.append(approvalPauseButton);
   card.append(actions);
   return card;
 }
@@ -1603,16 +1710,18 @@ function createServiceUpdateForm(service) {
 }
 
 function renderEmployeeServices(options = {}) {
-  if (!elements.employeeServicesList) return;
+  const autonomous = state.user?.role === "autonomous";
+  const list = autonomous ? document.querySelector("#autonomousServicesList") : elements.employeeServicesList;
+  if (!list) return;
   if (!options.forceEmployee && hasServiceFormInProgress()) return;
   const services = state.services.mine || [];
   if (!services.length) {
-    elements.employeeServicesList.replaceChildren(
-      createElement("p", "tool-card-subtitle", "Nenhum serviço enviado para você agora."),
+    list.replaceChildren(
+      createElement("p", "tool-card-subtitle", autonomous ? "Nenhum serviço em andamento." : "Nenhum serviço enviado para você agora."),
     );
     return;
   }
-  elements.employeeServicesList.replaceChildren(
+  list.replaceChildren(
     ...services.map((service) =>
       service.status === "pending" ? createPendingServiceCard(service) : createRunningServiceCard(service),
     ),
@@ -1638,10 +1747,13 @@ function createServiceHistoryCard(service) {
 
 function renderServiceHistory() {
   if (!elements.serviceHistoryList) return;
-  const history = state.services.history || [];
+  const plate = state.user?.role === "autonomous"
+    ? normalizePlate(document.querySelector("#autonomousHistoryPlate").value)
+    : "";
+  const history = (state.services.history || []).filter((service) => !plate || normalizePlate(service.plate).includes(plate));
   if (!history.length) {
     elements.serviceHistoryList.replaceChildren(
-      createElement("p", "tool-card-subtitle", "Nenhum serviço finalizado ou rejeitado ainda."),
+      createElement("p", "tool-card-subtitle", plate ? "Nenhum serviço encontrado para essa placa." : "Nenhum serviço finalizado ou rejeitado ainda."),
     );
     return;
   }
@@ -2092,6 +2204,7 @@ function showSection(sectionName) {
       : "Equipe/Fila",
     attendance: "Início",
     serviceHistory: "Histórico",
+    mechanicalTom: "Mechanical Tom",
     security: "Segurança e dados",
   };
   elements.homeSection.classList.toggle("active", sectionName === "home");
@@ -2101,6 +2214,8 @@ function showSection(sectionName) {
   elements.teamSection.classList.toggle("active", sectionName === "team");
   elements.attendanceSection.classList.toggle("active", sectionName === "attendance");
   elements.serviceHistorySection.classList.toggle("active", sectionName === "serviceHistory");
+  document.querySelector("#mechanicalTomSection").classList.toggle("active", sectionName === "mechanicalTom");
+  if (sectionName === "mechanicalTom" && state.user?.role === "owner") refreshAutonomousApplications();
   elements.securitySection.classList.toggle("active", sectionName === "security");
   elements.pageTitle.textContent = titles[sectionName] || "Inventário";
   document.querySelectorAll(".nav-item").forEach((button) => {
@@ -2409,9 +2524,11 @@ async function acceptService(event, serviceId) {
   form.querySelectorAll("button").forEach((button) => (button.disabled = true));
   try {
     const dashboardPhoto = await compressImage(file);
-    const services = await api(`/api/services/${serviceId}/accept`, {
+    const services = await api(serviceId ? `/api/services/${serviceId}/accept` : "/api/services/start", {
       method: "POST",
       body: JSON.stringify({
+        title: form.elements.title?.value.trim(),
+        requestId: form.dataset.startRequestId,
         plate: form.elements.plate.value.trim(),
         mileage: form.elements.mileage.value.trim(),
         vehicleOwnerName: form.elements.vehicleOwnerName.value.trim(),
@@ -2427,10 +2544,14 @@ async function acceptService(event, serviceId) {
       }),
     });
     setServicesFromPayload(services);
-    state.attendance = await api("/api/attendance");
-    renderAttendance();
+    if (serviceId) {
+      state.attendance = await api("/api/attendance");
+      renderAttendance();
+    } else {
+      resetAutonomousServiceForm();
+    }
     renderServices({ forceEmployee: true });
-    showToast("Serviço aceito.");
+    showToast(serviceId ? "Serviço aceito." : "Serviço iniciado.");
   } catch (error) {
     form.dataset.submitting = "";
     form.querySelectorAll("button").forEach((button) => (button.disabled = false));
@@ -2512,10 +2633,13 @@ async function finishService(serviceId) {
   try {
     const services = await api(`/api/services/${serviceId}/finish`, { method: "POST" });
     setServicesFromPayload(services);
-    state.attendance = await api("/api/attendance");
-    renderAttendance();
+    const autonomous = state.user?.role === "autonomous";
+    if (!autonomous) {
+      state.attendance = await api("/api/attendance");
+      renderAttendance();
+    }
     renderServices({ forceEmployee: true });
-    showToast("Serviço finalizado. Você voltou para a fila.");
+    showToast(autonomous ? "Serviço finalizado." : "Serviço finalizado. Você voltou para a fila.");
   } catch (error) {
     showToast(error.message);
   }
@@ -2695,6 +2819,11 @@ elements.manualWorkshopLocationButton.addEventListener("click", () => {
   showManualWorkshopLocation(elements.manualWorkshopLocationFields.hidden);
 });
 elements.loginForm.addEventListener("submit", submitLogin);
+document.querySelector("#openAutonomousApplication").addEventListener("click", showAutonomousApplication);
+document.querySelector("#closeAutonomousApplication").addEventListener("click", () => showInviteRegister(false));
+document.querySelector("#autonomousApplicationForm").addEventListener("submit", submitAutonomousApplication);
+document.querySelector("#openAutonomousService").addEventListener("click", toggleAutonomousServiceForm);
+document.querySelector("#autonomousHistoryPlate").addEventListener("input", renderServiceHistory);
 elements.inviteRegisterForm.addEventListener("submit", submitInviteRegistration);
 elements.copyInviteLinkButton.addEventListener("click", copyInviteLink);
 document.querySelector("#generateInviteLinkButton").addEventListener("click", () => {

@@ -28,6 +28,7 @@ const registrationInviteLifetimeDays = 7;
 const accessLogRetentionDays = 183;
 const sessions = new Map();
 const loginAttempts = new Map();
+const autonomousApplicationAttempts = new Map();
 
 const staticFiles = new Map([
   ["/", "index.html"],
@@ -81,6 +82,7 @@ function createEmptyStore() {
     users: [],
     organizations: [],
     registrationInvites: [],
+    autonomousApplications: [],
     auditLog: [],
     accessLog: [],
     attendance: [],
@@ -164,7 +166,7 @@ function migrateStore(store) {
       user.role = index === 0 ? "owner" : "manager";
       changed = true;
     }
-    if (!["owner", "manager", "employee", "reception"].includes(user.role)) {
+    if (!["owner", "manager", "employee", "reception", "autonomous"].includes(user.role)) {
       user.role = "employee";
       changed = true;
     }
@@ -224,7 +226,7 @@ function migrateStore(store) {
       changed = true;
     }
     if (service.plate && service.vehicle) {
-      upsertVehicle(store, service.plate, service.vehicle);
+      upsertVehicle(store, service.plate, service.vehicle, service.autonomous ? service.mechanicId : "");
       changed = true;
     }
   });
@@ -317,7 +319,7 @@ function organizationExport(store, organizationId, generatedAt = new Date().toIS
       registrationInvites: [],
       attendance: (store.attendance || []).filter((entry) => entry.organizationId === organizationId),
       services,
-      vehicles: (store.vehicles || []).filter((vehicle) => plates.has(normalizePlate(vehicle.plate))),
+      vehicles: (store.vehicles || []).filter((vehicle) => !vehicle.scope && plates.has(normalizePlate(vehicle.plate))),
       tv: organization?.tv || store.tv || createEmptyStore().tv,
     },
   };
@@ -459,17 +461,17 @@ function cleanVehicleData(body = {}) {
   };
 }
 
-function findVehicle(store, plate) {
+function findVehicle(store, plate, scope = "") {
   const cleanPlate = normalizePlate(plate);
-  return (store.vehicles || []).find((vehicle) => vehicle.plate === cleanPlate) || null;
+  return (store.vehicles || []).find((vehicle) => vehicle.plate === cleanPlate && (vehicle.scope || "") === scope) || null;
 }
 
-function upsertVehicle(store, plate, data = {}) {
+function upsertVehicle(store, plate, data = {}, scope = "") {
   const vehicle = cleanVehicleData({ ...data, plate });
   if (data.technicalDetails) vehicle.technicalDetails = data.technicalDetails;
   if (!vehicle.plate) return null;
   store.vehicles ||= [];
-  const existing = findVehicle(store, vehicle.plate);
+  const existing = findVehicle(store, vehicle.plate, scope);
   if (existing) {
     ["brand", "model", "year", "color"].forEach((field) => {
       if (vehicle[field]) existing[field] = vehicle[field];
@@ -480,6 +482,7 @@ function upsertVehicle(store, plate, data = {}) {
     return existing;
   }
   vehicle.id = crypto.randomUUID();
+  if (scope) vehicle.scope = scope;
   store.vehicles.push(vehicle);
   return vehicle;
 }
@@ -821,6 +824,7 @@ function normalizeTeamRole(value, fallback = "employee") {
 function roleLabel(role) {
   const labels = {
     owner: "Dono do site",
+    autonomous: "Mecânico autônomo",
     manager: "Gestor",
     reception: "Recepção",
     employee: "Mecânico",
@@ -1116,7 +1120,9 @@ function activeServiceStatuses() {
 
 function servicesPayload(store, user) {
   const organizationId = user.organizationId;
-  const services = (store.services || []).filter((service) => service.organizationId === organizationId);
+  const services = (store.services || []).filter((service) => user.role === "autonomous"
+    ? service.autonomous === true && service.mechanicId === user.id
+    : !service.autonomous && service.organizationId === organizationId);
   if (canOperateYard(user)) {
     return {
       availableMechanics: availableAttendanceQueue(store, organizationId).map(publicAttendance),
@@ -1130,7 +1136,7 @@ function servicesPayload(store, user) {
         .map(publicService),
     };
   }
-  if (user.role === "employee") {
+  if (["employee", "autonomous"].includes(user.role)) {
     return {
       mine: services
         .filter((service) => service.mechanicId === user.id && activeServiceStatuses().includes(service.status))
@@ -1143,6 +1149,33 @@ function servicesPayload(store, user) {
     };
   }
   return { availableMechanics: [], active: [], mine: [], history: [] };
+}
+
+function startService(store, service, body, scope = "") {
+  const plate = sanitizeText(body.plate, 12).toLocaleUpperCase("pt-BR");
+  const mileage = sanitizeText(body.mileage, 20);
+  const dashboardPhoto = String(body.dashboardPhoto || "");
+  if (!plate || !mileage || !dashboardPhoto.startsWith("data:image/")) return false;
+  if (scope && (!/^[A-Z]{3}(?:\d{4}|\d[A-Z]\d{2})$/.test(normalizePlate(plate)) || !/^\d+$/.test(mileage))) {
+    return false;
+  }
+  const acceptedAt = new Date().toISOString();
+  const vehicle = upsertVehicle(store, plate, cleanVehicleData({ ...body.vehicle, plate }), scope) || { plate };
+  service.status = "running";
+  service.plate = plate;
+  service.mileage = mileage;
+  service.dashboardPhoto = dashboardPhoto.slice(0, 6_000_000);
+  service.vehicle = vehicle;
+  service.acceptance = {
+    plate, mileage, vehicle, acceptedAt,
+    vehicleOwnerName: sanitizeText(body.vehicleOwnerName, 120),
+    dashboardPhoto: service.dashboardPhoto,
+  };
+  service.mechanicUpdates ||= [];
+  service.acceptedAt = acceptedAt;
+  service.timeLog ||= {};
+  service.timeLog.startedAt = acceptedAt;
+  return true;
 }
 
 function publicTeamUser(user, store) {
@@ -1399,21 +1432,21 @@ function loginAddress(request) {
     .trim();
 }
 
-function isRateLimited(request) {
-  const current = loginAttempts.get(loginAddress(request));
+function isRateLimited(request, attempts = loginAttempts) {
+  const current = attempts.get(loginAddress(request));
   if (!current) return false;
   if (Date.now() - current.startedAt > 15 * 60 * 1000) {
-    loginAttempts.delete(loginAddress(request));
+    attempts.delete(loginAddress(request));
     return false;
   }
   return current.count >= 10;
 }
 
-function recordFailedLogin(request) {
+function recordFailedLogin(request, attempts = loginAttempts) {
   const address = loginAddress(request);
-  const current = loginAttempts.get(address);
+  const current = attempts.get(address);
   if (!current || Date.now() - current.startedAt > 15 * 60 * 1000) {
-    loginAttempts.set(address, { count: 1, startedAt: Date.now() });
+    attempts.set(address, { count: 1, startedAt: Date.now() });
     return;
   }
   current.count += 1;
@@ -1621,6 +1654,36 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  if (request.method === "POST" && pathname === "/api/mechanical-tom/applications") {
+    if (isRateLimited(request, autonomousApplicationAttempts)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Tente novamente em alguns minutos." });
+      return;
+    }
+    recordFailedLogin(request, autonomousApplicationAttempts);
+    const body = await readJsonBody(request);
+    const name = sanitizeText(body.name, 100);
+    const email = normalizeEmail(body.email);
+    const password = typeof body.password === "string" ? body.password : "";
+    if (name.length < 2 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      || password.length < 8 || password.length > 128 || body.termsAccepted !== true) {
+      sendJson(response, 400, { error: "Informe nome, e-mail, senha de 8 a 128 caracteres e aceite os termos." });
+      return;
+    }
+    const store = readStore();
+    store.autonomousApplications ||= [];
+    if (store.users.some((user) => user.email === email) || store.autonomousApplications.some((application) => application.email === email)) {
+      sendJson(response, 409, { error: "Já existe uma conta ou solicitação para este e-mail." });
+      return;
+    }
+    store.autonomousApplications.push({
+      id: crypto.randomUUID(), name, email, passwordData: hashPassword(password),
+      submittedAt: new Date().toISOString(), termsVersion,
+    });
+    writeStore(store);
+    sendJson(response, 201, { ok: true });
+    return;
+  }
+
   if (request.method === "POST" && pathname === "/api/auth/login") {
     if (isRateLimited(request)) {
       sendJson(response, 429, { error: "Muitas tentativas. Aguarde alguns minutos." });
@@ -1668,6 +1731,46 @@ async function handleApi(request, response, pathname) {
 
   const context = requireUser(request, response);
   if (!context) return;
+  if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
+    && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services"
+    && !/^\/api\/services\/(?:start|[^/]+\/(?:update|finish))$/.test(pathname)) {
+    sendJson(response, 403, { error: "Função indisponível no Mechanical Tom." });
+    return;
+  }
+
+  const applicationAction = pathname.match(/^\/api\/mechanical-tom\/applications\/([^/]+)\/(approve|reject)$/);
+  if ((request.method === "GET" && pathname === "/api/mechanical-tom/applications")
+    || (request.method === "POST" && applicationAction)) {
+    if (context.user.role !== "owner") {
+      sendJson(response, 403, { error: "Acesso restrito ao dono do aplicativo." });
+      return;
+    }
+    const applications = context.store.autonomousApplications ||= [];
+    if (applicationAction) {
+      const index = applications.findIndex((application) => application.id === applicationAction[1]);
+      if (index < 0) {
+        sendJson(response, 404, { error: "Solicitação pendente não encontrada." });
+        return;
+      }
+      const application = applications[index];
+      if (applicationAction[2] === "approve") {
+        if (context.store.users.some((user) => user.email === application.email)) {
+          sendJson(response, 409, { error: "Já existe uma conta para este e-mail." });
+          return;
+        }
+        const user = createUserWithPasswordData({ ...application, role: "autonomous" });
+        user.terms = { accepted: true, acceptedAt: application.submittedAt, version: application.termsVersion };
+        context.store.users.push(user);
+      }
+      applications.splice(index, 1);
+      recordAudit(context.store, context.user, `autonomous.${applicationAction[2]}`, { targetId: application.id });
+      writeStore(context.store);
+    }
+    sendJson(response, 200, {
+      applications: applications.map(({ id, name, email, submittedAt }) => ({ id, name, email, submittedAt })),
+    });
+    return;
+  }
 
   if (request.method === "POST" && pathname === "/api/auth/change-password") {
     const body = await readJsonBody(request);
@@ -2134,7 +2237,7 @@ async function handleApi(request, response, pathname) {
     const removedServices = (context.store.services || []).filter((service) => service.organizationId === organizationId);
     const removedPlates = new Set(removedServices.map((service) => normalizePlate(service.plate)).filter(Boolean));
     const remainingServices = (context.store.services || []).filter((service) => service.organizationId !== organizationId);
-    const retainedPlates = new Set(remainingServices.map((service) => normalizePlate(service.plate)).filter(Boolean));
+    const retainedPlates = new Set(remainingServices.filter((service) => !service.autonomous).map((service) => normalizePlate(service.plate)).filter(Boolean));
     const removedUserIds = new Set(
       (context.store.users || []).filter((user) => user.organizationId === organizationId).map((user) => user.id),
     );
@@ -2155,7 +2258,7 @@ async function handleApi(request, response, pathname) {
     context.store.services = remainingServices;
     context.store.vehicles = (context.store.vehicles || []).filter((vehicle) => {
       const plate = normalizePlate(vehicle.plate);
-      return !removedPlates.has(plate) || retainedPlates.has(plate);
+      return Boolean(vehicle.scope) || !removedPlates.has(plate) || retainedPlates.has(plate);
     });
     context.store.registrationInvites = (context.store.registrationInvites || []).filter(
       (invite) => invite.organizationId !== organizationId,
@@ -2295,7 +2398,8 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 400, { error: "Informe a placa para consulta." });
       return;
     }
-    const existing = findVehicle(context.store, plate);
+    const scope = context.user.role === "autonomous" ? context.user.id : "";
+    const existing = findVehicle(context.store, plate, scope);
     if (existing && (vehicleApiProvider !== "apibrasil-agrupados" || existing.technicalDetails)) {
       sendJson(response, 200, { found: true, source: "local", vehicle: existing });
       return;
@@ -2307,7 +2411,7 @@ async function handleApi(request, response, pathname) {
         return;
       }
       const store = readStore();
-      const vehicle = upsertVehicle(store, plate, apiVehicle);
+      const vehicle = upsertVehicle(store, plate, apiVehicle, scope);
       writeStore(store);
       sendJson(response, 200, { found: true, source: vehicle.source || "api", vehicle });
       return;
@@ -2318,6 +2422,39 @@ async function handleApi(request, response, pathname) {
     }
     const configured = vehicleApiProvider === "apibrasil-agrupados" ? Boolean(vehicleApiKey.trim()) : Boolean(vehicleApiUrl);
     sendJson(response, 200, { found: false, source: configured ? "api" : "none", vehicle: { plate } });
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/services/start") {
+    if (context.user.role !== "autonomous") {
+      sendJson(response, 403, { error: "Apenas mecânicos autônomos podem iniciar uma ordem própria." });
+      return;
+    }
+    const body = await readJsonBody(request);
+    const store = readStore();
+    const requestId = sanitizeText(body.requestId, 80);
+    if (requestId && store.services.some((service) => service.autonomous
+      && service.mechanicId === context.user.id && service.startRequestId === requestId)) {
+      sendJson(response, 200, servicesPayload(store, context.user));
+      return;
+    }
+    const title = sanitizeText(body.title, 140);
+    if (title.length < 3) {
+      sendJson(response, 400, { error: "Descreva o serviço com pelo menos 3 caracteres." });
+      return;
+    }
+    const service = {
+      id: crypto.randomUUID(), autonomous: true, organizationId: "",
+      mechanicId: context.user.id, mechanicName: context.user.name,
+      title, notes: sanitizeText(body.notes, 500), createdAt: new Date().toISOString(), startRequestId: requestId,
+    };
+    if (!startService(store, service, body, context.user.id)) {
+      sendJson(response, 400, { error: "Informe uma placa válida, a quilometragem e a foto do painel em funcionamento." });
+      return;
+    }
+    store.services.push(service);
+    writeStore(store);
+    sendJson(response, 201, servicesPayload(store, context.user));
     return;
   }
 
@@ -2379,7 +2516,9 @@ async function handleApi(request, response, pathname) {
   if (pathname.startsWith("/api/services/")) {
     const [, , , id, action] = pathname.split("/");
     const service = (context.store.services || []).find((item) => item.id === id);
-    if (!service || service.organizationId !== context.user.organizationId) {
+    if (!service || (service.autonomous
+      ? context.user.role !== "autonomous" || service.mechanicId !== context.user.id
+      : context.user.role === "autonomous" || service.organizationId !== context.user.organizationId)) {
       sendJson(response, 404, { error: "ServiÃ§o nÃ£o encontrado." });
       return;
     }
@@ -2394,39 +2533,12 @@ async function handleApi(request, response, pathname) {
         return;
       }
       const body = await readJsonBody(request);
-      const plate = sanitizeText(body.plate, 12).toLocaleUpperCase("pt-BR");
-      const mileage = sanitizeText(body.mileage, 20);
-      const dashboardPhoto = String(body.dashboardPhoto || "");
-      if (!plate || !mileage || !dashboardPhoto.startsWith("data:image/")) {
+      if (!startService(context.store, service, body)) {
         sendJson(response, 400, {
           error: "Informe placa, quilometragem e foto do painel em funcionamento.",
         });
         return;
       }
-      const vehicle = cleanVehicleData({
-        ...(body.vehicle || {}),
-        plate,
-        source: body.vehicle?.source || "manual",
-      });
-      const savedVehicle = upsertVehicle(context.store, plate, vehicle) || { plate };
-      const acceptedAt = new Date().toISOString();
-      service.status = "running";
-      service.plate = plate;
-      service.mileage = mileage;
-      service.dashboardPhoto = dashboardPhoto.slice(0, 6_000_000);
-      service.vehicle = savedVehicle;
-      service.acceptance = {
-        plate,
-        mileage,
-        vehicleOwnerName: sanitizeText(body.vehicleOwnerName, 120),
-        dashboardPhoto: service.dashboardPhoto,
-        vehicle: savedVehicle,
-        acceptedAt,
-      };
-      service.mechanicUpdates ||= [];
-      service.acceptedAt = acceptedAt;
-      service.timeLog ||= {};
-      service.timeLog.startedAt = acceptedAt;
       writeStore(context.store);
       sendJson(response, 200, servicesPayload(context.store, context.user));
       return;
@@ -2516,10 +2628,12 @@ async function handleApi(request, response, pathname) {
       }
       service.status = "finished";
       service.finishedAt = new Date().toISOString();
-      moveMechanicToEndOfQueue(context.store, context.user.id);
       service.timeLog ||= {};
       service.timeLog.finishedAt = service.finishedAt;
-      service.timeLog.returnedToQueueAt = new Date().toISOString();
+      if (!service.autonomous) {
+        moveMechanicToEndOfQueue(context.store, context.user.id);
+        service.timeLog.returnedToQueueAt = new Date().toISOString();
+      }
       writeStore(context.store);
       sendJson(response, 200, servicesPayload(context.store, context.user));
       return;

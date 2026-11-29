@@ -398,4 +398,60 @@ test("fluxos críticos da oficina", async (context) => {
     assert.ok(backup.body.data.services.some((service) => service.id === serviceId));
     assert.doesNotMatch(JSON.stringify(backup.body), /passwordHash|passwordSalt|privateKey|p256dh/);
   });
+
+  await context.test("Mechanical Tom libera cadastro e mantém ordens isoladas por autônomo", async () => {
+    const route = "/api/mechanical-tom/applications";
+    const password = "senha-autonomo-teste";
+    const signup = (email, termsAccepted = true) => request(baseUrl, route, {
+      method: "POST",
+      body: { name: "Mecânico Autônomo", email, password, termsAccepted },
+    });
+    const emails = ["autonomo1@example.com", "autonomo2@example.com"];
+    assert.equal((await signup(emails[0], false)).response.status, 400);
+    for (const email of emails) assert.equal((await signup(email)).response.status, 201);
+    const pendingLogin = await request(baseUrl, "/api/auth/login", {
+      method: "POST", body: { email: emails[0], password },
+    });
+    assert.equal(pendingLogin.response.status, 401);
+    assert.equal((await request(baseUrl, route, { cookie: managerCookie })).response.status, 403);
+    const list = await request(baseUrl, route, { cookie: ownerCookie });
+    assert.equal(list.body.applications.length, 2);
+    assert.doesNotMatch(JSON.stringify(list.body), /password|salt|hash/i);
+    for (const application of list.body.applications) {
+      assert.equal((await request(baseUrl, `${route}/${application.id}/approve`, {
+        method: "POST", cookie: ownerCookie,
+      })).response.status, 200);
+    }
+    const [first, second] = await Promise.all(emails.map((email) => login(baseUrl, email, password)));
+    assert.equal(first.body.user.role, "autonomous");
+    assert.equal(first.body.user.organizationId, "");
+    const start = (body) => request(baseUrl, "/api/services/start", { method: "POST", cookie: first.cookie, body });
+    assert.equal((await start({ title: "Troca de óleo" })).response.status, 400);
+    const order = {
+      title: "Troca de óleo", plate: "ABC1D23", mileage: "12345", requestId: "ordem-teste",
+      dashboardPhoto: "data:image/png;base64,AA==",
+      vehicleOwnerName: "Cliente Fictício",
+      vehicle: { brand: "Veículo Autônomo" },
+    };
+    const started = await start(order);
+    assert.equal(started.response.status, 201);
+    const service = started.body.mine[0];
+    assert.equal(service.status, "running");
+    assert.equal(service.acceptance.vehicleOwnerName, "Cliente Fictício");
+    assert.equal((await start(order)).body.mine.length, 1);
+    const serviceAction = (action, cookie, body) => request(baseUrl, `/api/services/${service.id}/${action}`, {
+      method: "POST", cookie, body,
+    });
+    assert.equal((await serviceAction("finish", second.cookie)).response.status, 404);
+    assert.equal((await serviceAction("pause-approval", first.cookie)).response.status, 403);
+    assert.equal((await serviceAction("update", first.cookie, { observation: "Óleo trocado" })).response.status, 200);
+    const finished = await serviceAction("finish", first.cookie);
+    assert.equal(finished.body.history[0].status, "finished");
+    assert.equal(finished.body.history[0].mechanicUpdates[0].observation, "Óleo trocado");
+    assert.equal(finished.body.history[0].timeLog.returnedToQueueAt, undefined);
+    assert.deepEqual((await request(baseUrl, "/api/services", { cookie: second.cookie })).body.history, []);
+    const vehiclePath = "/api/vehicles/lookup?plate=ABC1D23";
+    assert.equal((await request(baseUrl, vehiclePath, { cookie: first.cookie })).body.vehicle.brand, "Veículo Autônomo");
+    assert.equal((await request(baseUrl, vehiclePath, { cookie: managerCookie })).body.vehicle.brand, "Fiat");
+  });
 });
