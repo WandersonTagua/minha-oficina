@@ -81,19 +81,20 @@ Arquivos que devem ir:
 Depois que o serviço for criado, abra **Environment** no Render e troque:
 
 ```text
-OWNER_SETUP_KEY=trocar-este-codigo-no-render
-DEV_SEED_KEY=trocar-este-codigo-no-render
-DEV_SEED_ENABLED=true
+OWNER_SETUP_KEY=gere-um-codigo-aleatorio-com-pelo-menos-32-caracteres
+DEV_SEED_ENABLED=false
 VEHICLE_API_PROVIDER=apibrasil
 VEHICLE_API_URL=https://gateway.apibrasil.io/api/v2/vehicles/dados
 VEHICLE_API_KEY=sua-chave-da-api-brasil
 ```
 
-Use um código seu, por exemplo uma frase com letras, números e símbolos. Esse
-código será exigido somente para criar o primeiro dono da plataforma.
+Em uma instalação sem usuários, abra o app e preencha **Crie a conta do dono**
+com o código, seu nome, e-mail e uma senha diferente, de 12 a 128 caracteres.
+Remova `OWNER_SETUP_KEY` após criar a conta. Em armazenamento temporário, a
+conta pode desaparecer em reinicializações ou novos deploys.
 
-`DEV_SEED_KEY` protege a rota que recria dados de teste. Use outro código
-secreto ou o mesmo do dono enquanto estiver testando.
+`DEV_SEED_KEY` protege a rota que recria dados de teste. Se precisar dessa
+rota em uma instalação isolada, configure uma chave própria para ela.
 
 `DEV_SEED_ENABLED=true` deixa a rota de teste disponível. Quando iniciar o uso
 com clientes reais, altere para `false`.

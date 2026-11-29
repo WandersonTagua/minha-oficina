@@ -50,10 +50,14 @@
         <div class="auth-card auth-login-card">
           <form class="auth-form active" id="loginForm">
             <div>
-              <span class="eyebrow">BEM-VINDO DE VOLTA</span>
-              <h2>Acesse sua oficina</h2>
-              <p>Entre com o acesso liberado pelo gestor.</p>
+              <span class="eyebrow" id="loginEyebrow">BEM-VINDO DE VOLTA</span>
+              <h2 id="loginTitle">Acesse sua oficina</h2>
+              <p id="loginDescription">Entre com o acesso liberado pelo gestor.</p>
             </div>
+            <label class="field" hidden>
+              <span>Nome do dono</span>
+              <input id="ownerName" autocomplete="name" maxlength="120" disabled />
+            </label>
             <label class="field">
               <span>E-mail</span>
               <input id="loginEmail" type="email" autocomplete="email" placeholder="voce@exemplo.com" required />
@@ -62,8 +66,12 @@
               <span>Senha</span>
               <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Sua senha" required />
             </label>
+            <label class="field" hidden>
+              <span>Código de configuração</span>
+              <input id="ownerKey" type="password" autocomplete="off" disabled />
+            </label>
             <p class="form-error" id="loginError"></p>
-            <button class="button button-primary auth-submit" type="submit">Entrar na minha conta</button>
+            <button class="button button-primary auth-submit" id="loginSubmit" type="submit">Entrar na minha conta</button>
             <p class="legal-links"><a href="/termos" target="_blank">Termos de uso</a><span>•</span><a href="/privacidade" target="_blank">Política de privacidade</a></p>
           </form>
           <form class="auth-form" id="inviteRegisterForm" hidden>
@@ -899,6 +907,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=33"></script>
+    <script src="/app.js?v=34"></script>
   </body>
 </html>

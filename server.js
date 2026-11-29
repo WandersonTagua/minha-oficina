@@ -10,7 +10,7 @@ const root = __dirname;
 const dataFile = process.env.DATA_FILE || path.join(root, "data", "store.json");
 const mediaDir = process.env.MEDIA_DIR || path.join(path.dirname(dataFile), "media");
 const ownerSetupKey = String(process.env.OWNER_SETUP_KEY || "").trim();
-const devSeedKey = String(process.env.DEV_SEED_KEY || ownerSetupKey).trim();
+const devSeedKey = String(process.env.DEV_SEED_KEY || "").trim();
 const devSeedEnabledDefault = process.env.NODE_ENV === "production" ? "false" : "true";
 const devSeedEnabled = /^(1|true|yes|on)$/i.test(String(process.env.DEV_SEED_ENABLED || devSeedEnabledDefault).trim());
 const vapidSubject = process.env.VAPID_SUBJECT || "mailto:cgerenciador@gmail.com";
@@ -101,9 +101,10 @@ function createEmptyStore() {
   };
 }
 
-function readStore() {
+function readStore({ strict = false } = {}) {
   try {
     const store = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+    if (strict && !Array.isArray(store.users)) throw new Error("Cadastro de usuários inválido.");
     store.users ||= [];
     store.organizations ||= [];
     store.registrationInvites ||= [];
@@ -119,7 +120,8 @@ function readStore() {
     store.tv.playlist ||= [];
     migrateStore(store);
     return store;
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return createEmptyStore();
   }
 }
@@ -1467,6 +1469,53 @@ async function handleApi(request, response, pathname) {
     });
     writeStore(store);
     sendJson(response, 200, seeded);
+    return;
+  }
+
+  if (pathname === "/api/auth/owner-setup" && ["GET", "POST"].includes(request.method)) {
+    response.setHeader("Cache-Control", "no-store");
+    const setupEnabled = ownerSetupKey.length >= 32 && !devSeedEnabled;
+    if (request.method === "GET") {
+      const enabled = setupEnabled && readStore({ strict: true }).users.length === 0;
+      sendJson(response, 200, { enabled });
+      return;
+    }
+    if (!setupEnabled) {
+      sendJson(response, 403, { error: "Configuração inicial indisponível." });
+      return;
+    }
+    if (isRateLimited(request)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde alguns minutos." });
+      return;
+    }
+    const body = await readJsonBody(request);
+    const store = readStore({ strict: true });
+    if (store.users.length !== 0) {
+      sendJson(response, 409, { error: "Configuração inicial já concluída. Entre com sua conta." });
+      return;
+    }
+    const providedKey = typeof body.key === "string" ? body.key.trim() : "";
+    const digest = (key) => crypto.createHash("sha256").update(key).digest();
+    if (!crypto.timingSafeEqual(digest(providedKey), digest(ownerSetupKey))) {
+      recordFailedLogin(request);
+      sendJson(response, 403, { error: "Código de configuração inválido." });
+      return;
+    }
+    const name = sanitizeText(body.name, 120);
+    const email = normalizeEmail(body.email);
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!name || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      || password.length < 12 || password.length > 128 || password.trim() === ownerSetupKey) {
+      sendJson(response, 400, { error: "Informe nome, e-mail válido e uma senha de 12 a 128 caracteres diferente do código." });
+      return;
+    }
+    const user = createUser({ name, email, password, role: "owner" });
+    store.users.push(user);
+    recordApplicationAccess(store, user, request);
+    writeStore(store);
+    clearLoginAttempts(request);
+    createSession(response, user.id, request);
+    sendJson(response, 201, { user: publicUser(user, store) });
     return;
   }
 

@@ -13,14 +13,18 @@ node server.js
 
 Depois, abra `http://localhost:4173`.
 
-Para criar o primeiro dono da plataforma, configure a variável:
+Para criar o primeiro dono numa instalação sem usuários, configure um código
+aleatório com pelo menos 32 caracteres e desative os dados de teste:
 
 ```powershell
-$env:OWNER_SETUP_KEY="um-codigo-secreto"
-node server.js
+$env:OWNER_SETUP_KEY = node -p "require('node:crypto').randomBytes(32).toString('hex')"
+$env:DEV_SEED_ENABLED = "false"
+npm start
 ```
 
-No cadastro inicial, informe esse mesmo código no campo **Código do dono**.
+Na tela **Crie a conta do dono**, informe o código, seu nome, e-mail e uma
+senha de 12 a 128 caracteres diferente do código. Depois da criação, a tela
+volta a oferecer o login normal. Remova a variável após concluir a configuração.
 
 ## Recursos
 
@@ -67,9 +71,10 @@ reinicializações ou novos deploys.
 Antes do uso com clientes reais, configure disco persistente ou banco de dados
 para não perder contas, serviços, fotos e inventários quando o servidor reiniciar.
 
-Antes de criar o primeiro usuário em produção, altere a variável
-`OWNER_SETUP_KEY` no Render para um código secreto seu. Sem esse código, ninguém
-consegue virar dono da plataforma.
+Para configurar o primeiro dono no Render, defina `OWNER_SETUP_KEY` com um
+código aleatório exclusivo e mantenha `DEV_SEED_ENABLED=false`. Use armazenamento
+persistente para conservar a conta após reinicializações. Depois de criar a
+conta, remova `OWNER_SETUP_KEY` do ambiente.
 
 ### Consulta de placa
 

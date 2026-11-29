@@ -227,6 +227,7 @@ async function api(path, options = {}) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(body.error || "Não foi possível concluir a solicitação.");
+    error.status = response.status;
     error.code = body.code || "";
     if (["expired", "blocked"].includes(error.code) && state.user) {
       showAuth();
@@ -263,6 +264,25 @@ function showInviteRegister(show) {
   elements.loginForm.classList.toggle("active", !show);
   elements.inviteRegisterForm.hidden = !show;
   elements.inviteRegisterForm.classList.toggle("active", show);
+}
+
+function showOwnerSetup(enabled) {
+  elements.loginForm.dataset.ownerSetup = String(enabled);
+  document.querySelector("#loginEyebrow").textContent = enabled ? "CONFIGURAÇÃO INICIAL" : "BEM-VINDO DE VOLTA";
+  document.querySelector("#loginTitle").textContent = enabled ? "Crie a conta do dono" : "Acesse sua oficina";
+  document.querySelector("#loginDescription").textContent = enabled
+    ? "Use o código configurado no servidor e escolha uma senha de 12 a 128 caracteres."
+    : "Entre com o acesso liberado pelo gestor.";
+  document.querySelector("#loginSubmit").textContent = enabled ? "Criar conta de dono" : "Entrar na minha conta";
+  for (const id of ["ownerName", "ownerKey"]) {
+    const input = document.getElementById(id);
+    input.closest("label").hidden = !enabled;
+    input.disabled = !enabled;
+    input.required = enabled;
+  }
+  elements.loginPassword.autocomplete = enabled ? "new-password" : "current-password";
+  elements.loginPassword.minLength = enabled ? 12 : 0;
+  elements.loginPassword.maxLength = enabled ? 128 : 524288;
 }
 
 function showAuthenticated(user) {
@@ -464,6 +484,8 @@ async function loadApp() {
     renderAll();
   } catch {
     showAuth();
+    const { enabled } = await api("/api/auth/owner-setup").catch(() => ({}));
+    if (enabled && !state.user) showOwnerSetup(true);
   }
 }
 
@@ -2483,20 +2505,31 @@ async function resumeService(serviceId) {
 async function submitLogin(event) {
   event.preventDefault();
   elements.loginError.textContent = "";
+  const ownerSetup = elements.loginForm.dataset.ownerSetup === "true";
+  const body = {
+    email: elements.loginEmail.value,
+    password: elements.loginPassword.value,
+  };
+  if (ownerSetup) {
+    body.name = document.querySelector("#ownerName").value;
+    body.key = document.querySelector("#ownerKey").value;
+  }
   try {
-    const { user } = await api("/api/auth/login", {
+    const { user } = await api(ownerSetup ? "/api/auth/owner-setup" : "/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({
-        email: elements.loginEmail.value,
-        password: elements.loginPassword.value,
-      }),
+      body: JSON.stringify(body),
     });
+    elements.loginForm.reset();
+    if (ownerSetup) showOwnerSetup(false);
     showAuthenticated(user);
     await refreshRoleData();
     renderProfile();
     renderAll();
-    elements.loginForm.reset();
   } catch (error) {
+    if (ownerSetup && error.status === 409) {
+      elements.loginForm.reset();
+      showOwnerSetup(false);
+    }
     elements.loginError.textContent = error.message;
   }
 }
