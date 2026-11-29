@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=38" />
+    <link rel="stylesheet" href="/styles.css?v=45" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -481,6 +481,12 @@
                   <span>Oficina ou empresa</span>
                   <input id="profileShop" name="shop" type="text" placeholder="Nome da oficina" />
                 </label>
+                <div class="field field-wide" id="profileWorkshopLogoField" hidden>
+                  <label for="profileWorkshopLogo">Foto ou logotipo da oficina</label>
+                  <small id="profileWorkshopLogoHint">Use uma imagem quadrada (1:1), de preferência 512 × 512 pixels, em JPG, PNG ou WebP.</small>
+                  <input id="profileWorkshopLogo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profileWorkshopLogoHint" />
+                  <img id="profileWorkshopLogoPreview" class="workshop-logo-preview" alt="Prévia da foto da oficina" hidden />
+                </div>
                 <div class="field field-wide" id="workshopLocationField">
                   <span>Localização da oficina</span>
                   <div class="location-config">
@@ -965,6 +971,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=44"></script>
+    <script src="/app.js?v=45"></script>
   </body>
 </html>

@@ -106,6 +106,9 @@ const elements = {
   photoPicker: document.querySelector(".photo-picker"),
   photoImage: document.querySelector("#photoImage"),
   profileForm: document.querySelector("#profileForm"),
+  profileWorkshopLogoField: document.querySelector("#profileWorkshopLogoField"),
+  profileWorkshopLogo: document.querySelector("#profileWorkshopLogo"),
+  profileWorkshopLogoPreview: document.querySelector("#profileWorkshopLogoPreview"),
   profileView: document.querySelector("#profileView"),
   profileEditButton: document.querySelector("#profileEditButton"),
   profileSectionTitle: document.querySelector("#profileSectionTitle"),
@@ -2013,6 +2016,11 @@ function renderProfile() {
   elements.profileViewEmail.textContent = state.user?.email || "Não informado";
   const location = state.user?.organizationLocation || {};
   elements.workshopLocationField.hidden = !isOperationalRole(role);
+  elements.profileWorkshopLogoField.hidden = role !== "manager" || !state.user?.organizationId;
+  if (!state.profileEditing) {
+    elements.profileWorkshopLogo.value = "";
+    showWorkshopLogoPreview(state.user?.organizationLogo);
+  }
   elements.workshopLatitude.value = location.latitude ?? "";
   elements.workshopLongitude.value = location.longitude ?? "";
   elements.workshopLocationText.textContent = locationText(location);
@@ -2030,6 +2038,32 @@ function setProfileEditMode(editing) {
   elements.profileView.hidden = editing;
   elements.profileForm.hidden = !editing;
   if (!editing) showManualWorkshopLocation(false);
+}
+
+function showWorkshopLogoPreview(source) {
+  const preview = elements.profileWorkshopLogoPreview;
+  preview.hidden = !source;
+  if (source) preview.src = source;
+  else preview.removeAttribute("src");
+}
+
+async function previewWorkshopLogo() {
+  const input = elements.profileWorkshopLogo;
+  const file = input.files[0];
+  if (!file) {
+    showWorkshopLogoPreview(state.user?.organizationLogo);
+    return;
+  }
+  try {
+    const source = await fileToDataUrl(file);
+    await loadImage(source);
+    if (input.files[0] === file) showWorkshopLogoPreview(source);
+  } catch {
+    if (input.files[0] !== file) return;
+    input.value = "";
+    showWorkshopLogoPreview(state.user?.organizationLogo);
+    showToast("Não foi possível abrir a imagem da oficina.");
+  }
 }
 
 function showManualWorkshopLocation(show) {
@@ -2077,7 +2111,14 @@ async function submitProfile(event) {
     workshopLatitude: elements.workshopLatitude.value,
     workshopLongitude: elements.workshopLongitude.value,
   };
+  const button = event.currentTarget.querySelector('[type="submit"]');
+  if (button.disabled) return;
+  button.disabled = true;
   try {
+    const logoFile = elements.profileWorkshopLogo.files[0];
+    if (!elements.profileWorkshopLogoField.hidden && logoFile) {
+      profile.organizationLogo = await compressImage(logoFile);
+    }
     const { user } = await api("/api/profile", {
       method: "PUT",
       body: JSON.stringify(profile),
@@ -2092,6 +2133,8 @@ async function submitProfile(event) {
     setTimeout(() => (elements.profileSavedMessage.textContent = ""), 2600);
   } catch (error) {
     showToast(error.message);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -2946,6 +2989,7 @@ elements.toolPhoto.addEventListener("change", async () => {
 });
 elements.toolForm.addEventListener("submit", submitTool);
 elements.profileForm.addEventListener("submit", submitProfile);
+elements.profileWorkshopLogo.addEventListener("change", previewWorkshopLogo);
 elements.changePasswordForm.addEventListener("submit", submitChangePassword);
 elements.downloadBackupButton.addEventListener("click", downloadBackup);
 elements.tvForm.addEventListener("submit", submitTvPanel);

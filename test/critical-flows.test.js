@@ -223,12 +223,15 @@ test("fluxos críticos da oficina", async (context) => {
         phone: "75999999999",
         workshopLatitude: "-12,2664",
         workshopLongitude: "-38.9663",
+        organizationLogo: "data:image/png;base64,AA==",
       },
     });
     assert.equal(profile.response.status, 200);
     assert.equal(profile.body.user.organizationLocation.radiusMeters, 150);
     assert.equal(profile.body.user.organizationLocation.latitude, -12.2664);
     assert.equal(profile.body.user.organizationLocation.longitude, -38.9663);
+    assert.equal(profile.body.user.organizationLogo, "data:image/png;base64,AA==");
+    assert.equal((await request(baseUrl, "/api/tv?org=oficina-teste")).body.organization.logo, profile.body.user.organizationLogo);
 
     for (const location of [
       { workshopLatitude: "91", workshopLongitude: "0" },
@@ -250,6 +253,12 @@ test("fluxos críticos da oficina", async (context) => {
   await context.test("mecânico não acessa gestão e entra na fila pela localização", async () => {
     const forbidden = await request(baseUrl, "/api/team", { cookie: mechanicCookie });
     assert.equal(forbidden.response.status, 403);
+    const logoUpdate = await request(baseUrl, "/api/profile", {
+      method: "PUT",
+      cookie: mechanicCookie,
+      body: { organizationLogo: "data:image/png;base64,AQ==" },
+    });
+    assert.equal(logoUpdate.response.status, 403);
 
     const attendance = await request(baseUrl, "/api/attendance/check-in", {
       method: "POST",

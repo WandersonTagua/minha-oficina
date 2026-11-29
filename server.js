@@ -2846,6 +2846,26 @@ async function handleApi(request, response, pathname) {
 
   if (request.method === "PUT" && pathname === "/api/profile") {
     const body = await readJsonBody(request);
+    context.store = readStore();
+    const currentUser = context.store.users.find((user) => user.id === context.user.id);
+    if (!currentUser || currentUser.active === false) {
+      sendJson(response, 403, { error: "Seu acesso está indisponível." });
+      return;
+    }
+    context.user = currentUser;
+    if (Object.hasOwn(body, "organizationLogo")) {
+      const organization = findOrganization(context.store, currentUser.organizationId);
+      if (currentUser.role !== "manager" || !organization) {
+        sendJson(response, 403, { error: "Apenas o gestor da oficina pode alterar o logotipo." });
+        return;
+      }
+      const logo = sanitizeImageDataUrl(body.organizationLogo);
+      if (!logo) {
+        sendJson(response, 400, { error: "Informe uma imagem válida em JPG, PNG ou WebP." });
+        return;
+      }
+      organization.logo = logo;
+    }
     context.user.profile = {
       name: sanitizeText(body.name, 100) || context.user.name,
       specialty: sanitizeText(body.specialty, 100),
