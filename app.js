@@ -351,20 +351,26 @@ async function refreshAutonomousApplications(applicationId, action) {
 
 function resetAutonomousServiceForm() {
   const container = document.querySelector("#autonomousServiceForm");
+  const button = document.querySelector("#openAutonomousService");
   container.replaceChildren();
   container.hidden = true;
-  document.querySelector("#openAutonomousService").setAttribute("aria-expanded", "false");
+  button.setAttribute("aria-expanded", "false");
+  button.textContent = "Iniciar serviço";
 }
 
 function toggleAutonomousServiceForm() {
   const container = document.querySelector("#autonomousServiceForm");
+  const button = document.querySelector("#openAutonomousService");
   if (!container.hidden) {
-    resetAutonomousServiceForm();
+    container.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    button.textContent = "Continuar preenchimento";
     return;
   }
-  container.append(createPendingServiceCard());
+  if (!container.firstElementChild) container.append(createPendingServiceCard());
   container.hidden = false;
-  document.querySelector("#openAutonomousService").setAttribute("aria-expanded", "true");
+  button.setAttribute("aria-expanded", "true");
+  button.textContent = "Ocultar formulário";
   container.querySelector('[name="title"]').focus();
 }
 
@@ -1674,7 +1680,7 @@ function createPendingServiceCard(service) {
       <textarea name="rejectionReason" rows="3" placeholder="Para rejeitar, preencha apenas o motivo"></textarea>
     </label>` : ""}
     <div class="service-actions">
-      <button class="button button-primary" type="submit">${service ? "Aceitar serviço" : "Iniciar serviço"}</button>
+      <button class="button button-primary" type="submit">${service ? "Aceitar serviço" : "Salvar e iniciar serviço"}</button>
       ${service ? '<button class="button button-secondary" type="button" data-reject-service>Rejeitar</button>' : ""}
     </div>
   `;
