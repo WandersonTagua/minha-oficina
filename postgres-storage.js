@@ -1,4 +1,6 @@
 const { Pool } = require("pg");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
 
 class StorageUnavailableError extends Error {
   constructor(code) {
@@ -17,11 +19,20 @@ function createPostgresStorage(connectionString, createEmptyStore) {
   } catch {
     throw new Error("DATABASE_URL precisa conter uma conexão PostgreSQL válida.");
   }
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+  let ssl;
+  if (/\.pooler\.supabase\.com$|^db\.[a-z0-9]+\.supabase\.co$/.test(url.hostname)) {
+    for (const parameter of ["ssl", "sslmode", "sslrootcert", "sslcert", "sslkey", "uselibpqcompat"]) {
+      url.searchParams.delete(parameter);
+    }
+    ssl = {
+      ca: readFileSync(path.join(__dirname, "certs", "supabase-prod-ca-2021.crt"), "utf8"),
+      rejectUnauthorized: true,
+    };
+  } else if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
     url.searchParams.set("sslmode", "verify-full");
     url.searchParams.delete("uselibpqcompat");
   }
-  const pool = new Pool({ connectionString: url.href, max: 4, connectionTimeoutMillis: 8000 });
+  const pool = new Pool({ connectionString: url.href, ...(ssl && { ssl }), max: 4, connectionTimeoutMillis: 8000 });
   pool.on("error", (error) => console.error("PostgreSQL: conexão inativa perdida", error.code || "sem código"));
   const revisions = new WeakMap();
   let setup;
