@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-test("consulta agrupada retorna a ficha técnica e não grava homologação", async (context) => {
+test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homologação", async (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "minha-oficina-vehicle-"));
   const dataFile = path.join(directory, "store.json");
   const calls = [];
@@ -62,8 +62,8 @@ test("consulta agrupada retorna a ficha técnica e não grava homologação", as
   });
   assert.equal(setup.status, 201);
   const cookie = setup.headers.get("set-cookie").split(";")[0];
-  const lookup = async (plate) => {
-    const response = await fetch(`${base}/api/vehicles/lookup?plate=${plate}`, { headers: { Cookie: cookie } });
+  const lookup = async (plate, session = cookie) => {
+    const response = await fetch(`${base}/api/vehicles/lookup?plate=${plate}`, { headers: { Cookie: session } });
     assert.equal(response.status, 200);
     return response.json();
   };
@@ -94,4 +94,48 @@ test("consulta agrupada retorna a ficha técnica e não grava homologação", as
   assert.equal(calls.at(-1).body.placa, "ABC1234");
   const store = JSON.parse(fs.readFileSync(dataFile, "utf8"));
   assert.deepEqual(store.vehicles.map((vehicle) => vehicle.plate), ["ABC1D23", "ABC1234"]);
+
+  const post = async (route, body, session, expected = 201) => {
+    const response = await fetch(base + route, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(session && { Cookie: session }) },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.status, expected, await response.text());
+    return response.headers.get("set-cookie")?.split(";")[0];
+  };
+  const manager = { name: "Gestor Teste", email: "gestor@example.com", password: "senha-gestor-teste" };
+  await post("/api/team", {
+    ...manager, organizationName: "Oficina Teste", organizationLegalName: "Oficina Teste Ltda",
+    organizationCnpj: "12345678000191", organizationPhone: "11999999999",
+    organizationAddress: "Rua Teste, 10", organizationCity: "São Paulo", organizationState: "SP",
+  }, cookie);
+  const managerCookie = await post("/api/auth/login", manager, null, 200);
+  const employee = { name: "Mecânico Teste", email: "mecanico@example.com", password: "senha-mecanico-teste" };
+  await post("/api/team", { ...employee, role: "employee" }, managerCookie);
+  const employeeCookie = await post("/api/auth/login", employee, null, 200);
+  const autonomousCookie = await post("/api/mechanical-tom/applications", {
+    name: "Autônomo Teste", email: "autonomo@example.com", password: "senha-autonomo-teste", termsAccepted: true,
+  });
+  const callCount = (plate) => calls.filter((call) => call.body.placa === plate).length;
+  assert.equal((await lookup("abc-1234", autonomousCookie)).source, "local");
+  assert.equal(callCount("ABC1234"), 1);
+
+  const [autonomous, employeeResult] = await Promise.all([
+    lookup("TST1A23", autonomousCookie),
+    lookup("tst1a23", employeeCookie),
+  ]);
+  assert.equal(callCount("TST1A23"), 1);
+  assert.deepEqual(autonomous.vehicle.technicalDetails, employeeResult.vehicle.technicalDetails);
+  assert.equal((await lookup("TST1A23", employeeCookie)).source, "local");
+  assert.equal((await lookup("TST1A23", autonomousCookie)).source, "local");
+  assert.equal(callCount("TST1A23"), 1);
+
+  const legacy = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+  legacy.vehicles.push({ plate: "TST2A34", scope: "outra-conta", brand: "Informado manualmente", technicalDetails });
+  fs.writeFileSync(dataFile, JSON.stringify(legacy));
+  assert.equal((await lookup("TST2A34", employeeCookie)).vehicle.brand, "Marca Exemplo");
+  assert.equal(callCount("TST2A34"), 0);
+  assert.equal((await lookup("ABC2D34", employeeCookie)).homolog, true);
+  assert.equal(callCount("ABC2D34"), 2);
 });

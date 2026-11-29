@@ -64,8 +64,13 @@ function createPostgresStorage(connectionString, createEmptyStore) {
             name text PRIMARY KEY,
             contents bytea NOT NULL
           );
+          CREATE TABLE IF NOT EXISTS minha_oficina_dev.vehicle_lookup (
+            plate text PRIMARY KEY,
+            payload jsonb NOT NULL
+          );
           ALTER TABLE minha_oficina_dev.app_state ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.media ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE minha_oficina_dev.vehicle_lookup ENABLE ROW LEVEL SECURITY;
         `);
         await client.query(
           "INSERT INTO minha_oficina_dev.app_state (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
@@ -113,6 +118,34 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         `, [JSON.stringify(store), revisions.get(store)]);
         if (!rows.length) throw new StorageConflictError();
         revisions.set(store, rows[0].revision);
+      });
+    },
+    async lookupVehicle(plate, consult) {
+      await initialize();
+      return run(async () => {
+        const lookup = "SELECT payload FROM minha_oficina_dev.vehicle_lookup WHERE plate = $1";
+        const { rows: [cached] } = await pool.query(lookup, [plate]);
+        if (cached) return { vehicle: cached.payload, cached: true };
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          await client.query("SELECT pg_advisory_xact_lock(hashtext('minha_oficina_vehicle_lookup'), hashtext($1))", [plate]);
+          const { rows: [existing] } = await client.query(lookup, [plate]);
+          const result = existing ? { vehicle: existing.payload, cached: true } : await consult();
+          if (!existing && result.vehicle && !result.homolog) {
+            await client.query(
+              "INSERT INTO minha_oficina_dev.vehicle_lookup (plate, payload) VALUES ($1, $2::jsonb)",
+              [plate, JSON.stringify(result.vehicle)],
+            );
+          }
+          await client.query("COMMIT");
+          return result;
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => {});
+          throw error;
+        } finally {
+          client.release();
+        }
       });
     },
     async readMedia(name) {
