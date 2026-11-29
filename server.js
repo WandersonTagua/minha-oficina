@@ -1152,7 +1152,10 @@ function publicService(service, includeChargedAmount = false) {
     pausedFromStatus: service.pausedFromStatus || "",
     approvalPausedAt: service.approvalPausedAt || "",
     approvedAt: service.approvedAt || "",
-    ...(includeChargedAmount ? { chargedAmountCents: service.chargedAmountCents ?? null } : {}),
+    ...(includeChargedAmount ? {
+      chargedAmountCents: service.chargedAmountCents ?? null,
+      serviceItems: service.serviceItems || [],
+    } : {}),
   };
 }
 
@@ -1221,6 +1224,13 @@ function isSalesDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function parseChargedAmount(value) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim();
+  const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(text);
+  return match ? Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0")) : null;
 }
 
 function publicTeamUser(user, store) {
@@ -2530,7 +2540,10 @@ async function handleApi(request, response, pathname) {
       const amount = service.chargedAmountCents ?? null;
       if (amount === null) withoutAmount += 1;
       else totalCents += amount;
-      services.push({ id: service.id, title: service.title, plate: service.plate, finishedAt: service.finishedAt, finishedOn: date, chargedAmountCents: amount });
+      services.push({
+        id: service.id, title: service.title, plate: service.plate, finishedAt: service.finishedAt,
+        finishedOn: date, chargedAmountCents: amount, serviceItems: service.serviceItems || [],
+      });
     }
     services.sort((first, second) => second.finishedAt.localeCompare(first.finishedAt));
     response.setHeader("Cache-Control", "no-store");
@@ -2551,11 +2564,6 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 200, servicesPayload(store, context.user));
       return;
     }
-    const title = sanitizeText(body.title, 140);
-    if (title.length < 3) {
-      sendJson(response, 400, { error: "Descreva o serviço com pelo menos 3 caracteres." });
-      return;
-    }
     if (!isBrazilianPlate(normalizePlate(body.plate))) {
       sendJson(response, 400, { error: "Informe uma placa antiga (ABC-1234) ou Mercosul (ABC1D23)." });
       return;
@@ -2567,7 +2575,8 @@ async function handleApi(request, response, pathname) {
     const service = {
       id: crypto.randomUUID(), autonomous: true, organizationId: "",
       mechanicId: context.user.id, mechanicName: context.user.name,
-      title, notes: sanitizeText(body.notes, 500), createdAt: new Date().toISOString(), startRequestId: requestId,
+      title: "Atendimento", notes: sanitizeText(body.notes, 500),
+      createdAt: new Date().toISOString(), startRequestId: requestId,
     };
     if (body.platePhoto) {
       service.platePhoto = sanitizeImageDataUrl(body.platePhoto);
@@ -2757,13 +2766,40 @@ async function handleApi(request, response, pathname) {
         sendJson(response, 403, { error: "Este serviÃ§o nÃ£o pode ser finalizado por este usuÃ¡rio." });
         return;
       }
-      const amount = String(finishBody?.chargedAmount ?? "").trim();
-      const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(amount);
-      if (amount && !match) {
-        sendJson(response, 400, { error: "Informe um valor válido, como 150,00." });
-        return;
+      if (service.autonomous) {
+        const items = finishBody?.serviceItems;
+        if (!Array.isArray(items) || !items.length) {
+          sendJson(response, 400, { error: "Adicione pelo menos um serviço realizado e informe o valor." });
+          return;
+        }
+        const serviceItems = [];
+        let totalCents = 0;
+        for (const item of items) {
+          const description = typeof item?.description === "string" ? sanitizeText(item.description, 140) : "";
+          const amountCents = parseChargedAmount(item?.amount);
+          if (!description || amountCents === null) {
+            sendJson(response, 400, { error: "Preencha a descrição e um valor válido para cada serviço." });
+            return;
+          }
+          totalCents += amountCents;
+          serviceItems.push({ description, amountCents });
+        }
+        if (!Number.isSafeInteger(totalCents)) {
+          sendJson(response, 400, { error: "O valor total excede o limite permitido." });
+          return;
+        }
+        service.serviceItems = serviceItems;
+        service.chargedAmountCents = totalCents;
+        service.title = serviceItems[0].description;
+      } else {
+        const amount = String(finishBody?.chargedAmount ?? "").trim();
+        const cents = parseChargedAmount(amount);
+        if (amount && cents === null) {
+          sendJson(response, 400, { error: "Informe um valor válido, como 150,00." });
+          return;
+        }
+        service.chargedAmountCents = cents;
       }
-      service.chargedAmountCents = match ? Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0")) : null;
       service.status = "finished";
       service.finishedAt = new Date().toISOString();
       service.timeLog ||= {};

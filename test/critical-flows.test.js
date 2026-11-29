@@ -468,13 +468,13 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal((await start({ title: "Troca de óleo" })).response.status, 400);
     const oldPlate = await request(baseUrl, "/api/services/start", {
       method: "POST", cookie: second.cookie,
-      body: { title: "Serviço com placa antiga", plate: "abc-1234", mileage: "12500", dashboardPhoto: "data:image/png;base64,AA==" },
+      body: { plate: "abc-1234", mileage: "12500", dashboardPhoto: "data:image/png;base64,AA==" },
     });
     assert.equal(oldPlate.response.status, 201);
     assert.equal(oldPlate.body.mine[0].plate, "ABC1234");
     assert.equal(oldPlate.body.mine[0].vehicle.plate, "ABC1234");
     const order = {
-      title: "Troca de óleo", plate: "ABC1D23", mileage: "12345", requestId: "ordem-teste",
+      plate: "ABC1D23", mileage: "12345", requestId: "ordem-teste",
       dashboardPhoto: "data:image/png;base64,AA==",
       vehicleOwnerName: "Cliente Fictício",
       platePhoto: "data:image/jpeg;base64,AA==",
@@ -484,6 +484,7 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(started.response.status, 201);
     const service = started.body.mine[0];
     assert.equal(service.status, "running");
+    assert.equal(service.title, "Atendimento");
     assert.equal(service.acceptance.vehicleOwnerName, "Cliente Fictício");
     assert.equal(service.platePhoto, order.platePhoto);
     assert.equal((await start(order)).body.mine.length, 1);
@@ -493,11 +494,19 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal((await serviceAction("finish", second.cookie)).response.status, 404);
     assert.equal((await serviceAction("pause-approval", first.cookie)).response.status, 403);
     assert.equal((await serviceAction("update", first.cookie, { observation: "Óleo trocado" })).response.status, 200);
-    assert.equal((await serviceAction("finish", first.cookie, { chargedAmount: "-15,00" })).response.status, 400);
-    const finished = await serviceAction("finish", first.cookie, { chargedAmount: "150,90" });
+    assert.equal((await serviceAction("finish", first.cookie, { serviceItems: [] })).response.status, 400);
+    assert.equal((await serviceAction("finish", first.cookie, { serviceItems: [{ description: "Troca", amount: "-15,00" }] })).response.status, 400);
+    assert.equal((await serviceAction("finish", first.cookie, { serviceItems: [{ description: "", amount: "25,00" }] })).response.status, 400);
+    assert.equal((await serviceAction("finish", first.cookie, { serviceItems: [{ description: "Troca" }] })).response.status, 400);
+    const finished = await serviceAction("finish", first.cookie, { serviceItems: [
+      { description: "Troca de amortecedores traseiros", amount: "100,50" },
+      { description: "Troca de pastilhas de freio", amount: "50,40" },
+    ] });
     assert.equal(finished.body.history[0].status, "finished");
     assert.equal(finished.body.history[0].platePhoto, order.platePhoto);
     assert.equal(finished.body.history[0].chargedAmountCents, 15090);
+    assert.equal(finished.body.history[0].title, "Troca de amortecedores traseiros");
+    assert.deepEqual(finished.body.history[0].serviceItems.map((item) => item.amountCents), [10050, 5040]);
     assert.equal(finished.body.history[0].mechanicUpdates[0].observation, "Óleo trocado");
     assert.equal(finished.body.history[0].timeLog.returnedToQueueAt, undefined);
     assert.deepEqual((await request(baseUrl, "/api/services", { cookie: second.cookie })).body.history, []);
@@ -521,6 +530,7 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(daily.body.totalCents, 15090);
     assert.equal(daily.body.withoutAmount, 1);
     assert.deepEqual(daily.body.services.map((item) => item.chargedAmountCents), [15090, null, 0]);
+    assert.deepEqual(daily.body.services[0].serviceItems.map((item) => item.amountCents), [10050, 5040]);
     assert.equal((await report("2026-09-10", "2026-09-11")).body.totalCents, 17140);
     assert.deepEqual((await report("2026-09-10", "2026-09-11", second.cookie)).body.services, []);
     assert.equal((await report("2026-09-10", "2026-09-11", managerCookie)).response.status, 403);

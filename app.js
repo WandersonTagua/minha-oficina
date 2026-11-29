@@ -371,7 +371,7 @@ function toggleAutonomousServiceForm() {
   container.hidden = false;
   button.setAttribute("aria-expanded", "true");
   button.textContent = "Ocultar formulário";
-  container.querySelector('[name="title"]').focus();
+  container.querySelector('[name="plate"]').focus();
 }
 
 function showOwnerSetup(enabled) {
@@ -1455,6 +1455,7 @@ function createServiceSummary(service) {
   if (Number.isInteger(service.chargedAmountCents)) {
     item.append(createElement("small", "service-meta", `Valor cobrado: ${formatCurrency(service.chargedAmountCents / 100)}`));
   }
+  if (service.serviceItems?.length) item.append(createServiceItemsList(service.serviceItems));
   if (service.vehicle?.brand || service.vehicle?.model || service.vehicle?.year || service.vehicle?.color) {
     item.append(createElement("small", "service-meta", [
       service.vehicle.brand,
@@ -1467,6 +1468,14 @@ function createServiceSummary(service) {
     item.append(createVehicleTechnicalDetails(service.vehicle.technicalDetails));
   }
   return item;
+}
+
+function createServiceItemsList(items) {
+  const list = createElement("ul", "service-meta");
+  for (const item of items) {
+    list.append(createElement("li", "", `${item.description} · ${formatCurrency(item.amountCents / 100)}`));
+  }
+  return list;
 }
 
 function createVehicleTechnicalDetails(data, homolog = false) {
@@ -1634,8 +1643,6 @@ function createPendingServiceCard(service) {
   form.dataset.serviceId = service?.id || "";
   if (!service) form.dataset.startRequestId = crypto.randomUUID();
   form.innerHTML = `
-    ${service ? "" : `<label class="field"><span>Descrição do serviço</span>
-      <input name="title" type="text" maxlength="140" minlength="3" required /></label>`}
     <label class="field">
       <span>Placa do veículo</span>
       <input name="plate" type="text" placeholder="ABC-1234 ou ABC1D23" autocapitalize="characters" spellcheck="false" required />
@@ -1723,6 +1730,8 @@ function createRunningServiceCard(service) {
   if (autonomous) {
     if (service.platePhoto) card.append(createServicePhotoToggle(service.platePhoto, "Ver foto da placa"));
     card.append(createWhatsAppShare(service));
+    card.append(createAutonomousFinishForm(service));
+    return card;
   }
   const finishForm = createElement("form", "service-response-form");
   finishForm.innerHTML = `
@@ -1739,19 +1748,101 @@ function createRunningServiceCard(service) {
     if (button.disabled) return;
     button.disabled = true;
     try {
-      await finishService(service.id, finishForm.elements.chargedAmount.value.trim());
+      await finishService(service.id, { chargedAmount: finishForm.elements.chargedAmount.value.trim() });
     } finally {
       button.disabled = false;
     }
   });
-  if (!autonomous) {
-    const approvalPauseButton = createElement("button", "button button-secondary", "Pausa para aprovação");
-    approvalPauseButton.type = "button";
-    approvalPauseButton.addEventListener("click", () => pauseServiceForApproval(service.id));
-    finishForm.querySelector(".service-actions").append(approvalPauseButton);
-  }
+  const approvalPauseButton = createElement("button", "button button-secondary", "Pausa para aprovação");
+  approvalPauseButton.type = "button";
+  approvalPauseButton.addEventListener("click", () => pauseServiceForApproval(service.id));
+  finishForm.querySelector(".service-actions").append(approvalPauseButton);
   card.append(finishForm);
   return card;
+}
+
+function createAutonomousFinishForm(service) {
+  const wrapper = document.createElement("div");
+  wrapper.dataset.autonomousFinish = "";
+  const open = createElement("button", "button button-primary", "Encerrar serviço");
+  open.type = "button";
+  const panel = document.createElement("div");
+  panel.id = `finish-${service.id}`;
+  panel.hidden = true;
+  open.setAttribute("aria-expanded", "false");
+  open.setAttribute("aria-controls", panel.id);
+  const form = createElement("form", "service-response-form");
+  form.innerHTML = `
+    <div data-service-items></div>
+    <button class="button button-secondary" type="button" data-add-service-item>Adicionar outro serviço</button>
+    <p aria-live="polite" data-service-total></p>
+    <button class="button button-primary" type="submit">Salvar e encerrar</button>
+  `;
+  const rows = form.querySelector("[data-service-items]");
+  const total = form.querySelector("[data-service-total]");
+  const readItems = () => [...rows.children].map((row) => ({
+    description: row.querySelector('[name="description"]').value.trim(),
+    amount: row.querySelector('[name="amount"]').value.trim(),
+  }));
+  function updateTotal() {
+    let cents = 0;
+    for (const { amount } of readItems()) {
+      if (/^\d{1,9}(?:[.,]\d{1,2})?$/.test(amount)) cents += Math.round(Number(amount.replace(",", ".")) * 100);
+    }
+    total.textContent = `Total: ${formatCurrency(cents / 100)}`;
+    for (const button of rows.querySelectorAll("[data-remove-service-item]")) button.hidden = rows.children.length === 1;
+  }
+  function addItem(description = "") {
+    const row = createElement("div", "form-grid");
+    row.innerHTML = `
+      <label class="field"><span>Serviço realizado</span>
+        <input name="description" maxlength="140" placeholder="Ex.: Troca de amortecedores traseiros" required />
+      </label>
+      <label class="field"><span>Valor (R$)</span>
+        <input name="amount" type="text" inputmode="decimal" maxlength="12" pattern="[0-9]{1,9}([.,][0-9]{1,2})?"
+          placeholder="Ex.: 150,00" required />
+      </label>
+      <button class="button button-secondary field-wide" type="button" data-remove-service-item>Remover item</button>
+    `;
+    const input = row.querySelector('[name="description"]');
+    input.defaultValue = description;
+    row.querySelector("[data-remove-service-item]").addEventListener("click", () => {
+      if (rows.children.length === 1) return;
+      row.remove();
+      updateTotal();
+    });
+    rows.append(row);
+    updateTotal();
+    return input;
+  }
+  addItem(service.title === "Atendimento" ? "" : service.title);
+  form.addEventListener("input", updateTotal);
+  form.querySelector("[data-add-service-item]").addEventListener("click", () => addItem().focus());
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector('[type="submit"]');
+    if (button.disabled) return;
+    const serviceItems = readItems();
+    if (serviceItems.some(({ description }) => !description)) {
+      showToast("Informe a descrição de todos os serviços.");
+      return;
+    }
+    button.disabled = true;
+    try {
+      await finishService(service.id, { serviceItems });
+    } finally {
+      button.disabled = false;
+    }
+  });
+  open.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    open.setAttribute("aria-expanded", String(!panel.hidden));
+    open.textContent = panel.hidden ? "Encerrar serviço" : "Ocultar encerramento";
+    if (!panel.hidden) form.querySelector('[name="description"]').focus();
+  });
+  panel.append(form);
+  wrapper.append(open, panel);
+  return wrapper;
 }
 
 function createResumeServiceActions(service) {
@@ -1806,7 +1897,7 @@ function createServiceUpdateForm(service) {
 
 const serviceCardSnapshots = new WeakMap();
 
-function renderEmployeeServices({ replaceServiceId } = {}) {
+function renderEmployeeServices({ replaceServiceId, preserveFinishForm = false } = {}) {
   const autonomous = state.user?.role === "autonomous";
   const list = autonomous ? document.querySelector("#autonomousServicesList") : elements.employeeServicesList;
   if (!list) return;
@@ -1828,6 +1919,10 @@ function renderEmployeeServices({ replaceServiceId } = {}) {
     }
     if (current && service.id !== replaceServiceId && serviceCardSnapshots.get(current) === snapshot) continue;
     const card = service.status === "pending" ? createPendingServiceCard(service) : createRunningServiceCard(service);
+    if (preserveFinishForm && service.id === replaceServiceId) {
+      const draft = current?.querySelector("[data-autonomous-finish]");
+      if (draft) card.querySelector("[data-autonomous-finish]")?.replaceWith(draft);
+    }
     card.dataset.serviceId = service.id;
     card.dataset.serviceStatus = service.status;
     serviceCardSnapshots.set(card, snapshot);
@@ -1916,6 +2011,7 @@ async function searchAutonomousSales(event) {
         createElement("strong", "", service.title),
         createElement("small", "service-meta", `${service.plate} · ${formatDate(service.finishedOn)} · ${amount}`),
       );
+      if (service.serviceItems?.length) item.append(createServiceItemsList(service.serviceItems));
       results.append(item);
     }
   } catch (error) {
@@ -2771,7 +2867,6 @@ async function acceptService(event, serviceId) {
     const services = await api(serviceId ? `/api/services/${serviceId}/accept` : "/api/services/start", {
       method: "POST",
       body: JSON.stringify({
-        title: form.elements.title?.value.trim(),
         requestId: form.dataset.startRequestId,
         plate: form.elements.plate.value.trim(),
         mileage: form.elements.mileage.value.trim(),
@@ -2883,11 +2978,11 @@ async function rejectService(form, serviceId) {
   }
 }
 
-async function finishService(serviceId, chargedAmount) {
+async function finishService(serviceId, details) {
   try {
     const services = await api(`/api/services/${serviceId}/finish`, {
       method: "POST",
-      body: JSON.stringify({ chargedAmount }),
+      body: JSON.stringify(details),
     });
     setServicesFromPayload(services);
     const autonomous = state.user?.role === "autonomous";
@@ -2949,7 +3044,7 @@ async function submitServiceUpdate(event, serviceId) {
       body: JSON.stringify({ observation, photo }),
     });
     setServicesFromPayload(services);
-    renderServices({ replaceServiceId: serviceId });
+    renderServices({ replaceServiceId: serviceId, preserveFinishForm: true });
     showToast("Atualização salva no serviço.");
   } catch (error) {
     form.dataset.submitting = "";
