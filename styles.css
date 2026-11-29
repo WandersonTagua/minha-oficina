@@ -2636,3 +2636,29 @@ select {
   object-fit: contain;
   border-radius: 10px;
 }
+
+.sponsor-video-controls {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+#autonomousSponsorMedia:is(:fullscreen, .sponsor-video-expanded) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 12px;
+  background: #091c2c;
+}
+
+#autonomousSponsorMedia.sponsor-video-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+#autonomousSponsorMedia:is(:fullscreen, .sponsor-video-expanded) video {
+  height: 100%;
+  max-height: none;
+}

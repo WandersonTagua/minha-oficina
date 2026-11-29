@@ -249,6 +249,7 @@ function showAuth() {
   elements.dispatchServiceForm.reset();
   elements.employeeServicesList.replaceChildren();
   document.querySelector("#autonomousServicesList").replaceChildren();
+  document.querySelector("#autonomousSponsorMedia video")?.pause();
   stopServicesPolling();
   document.body.classList.remove("authenticated");
   document.body.classList.add("auth-pending");
@@ -321,6 +322,47 @@ const sponsorForm = document.querySelector("#autonomousSponsorForm");
 const sponsorToggle = document.querySelector("#toggleAutonomousSponsor");
 const sponsorBanner = document.querySelector("#autonomousSponsorBanner");
 
+function createSponsorVideoControls(video, container) {
+  const controls = createElement("div", "sponsor-video-controls");
+  const mute = createElement("button", "button", "Ativar som");
+  const expand = createElement("button", "button", "Expandir");
+  mute.type = expand.type = "button";
+  mute.addEventListener("click", () => {
+    video.muted = !video.muted;
+    mute.textContent = video.muted ? "Ativar som" : "Silenciar";
+    if (video.paused) video.play().catch(() => {});
+  });
+
+  const updateExpand = () => {
+    const expanded = document.fullscreenElement === container || container.classList.contains("sponsor-video-expanded");
+    expand.textContent = expanded ? "Sair da tela cheia" : "Expandir";
+  };
+  container.onfullscreenchange = updateExpand;
+  expand.addEventListener("click", async () => {
+    if (document.fullscreenElement === container) {
+      await document.exitFullscreen();
+    } else if (container.classList.contains("sponsor-video-expanded")) {
+      container.classList.remove("sponsor-video-expanded");
+    } else {
+      try {
+        await container.requestFullscreen();
+      } catch {
+        container.classList.add("sponsor-video-expanded");
+      }
+    }
+    updateExpand();
+  });
+  controls.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && container.classList.contains("sponsor-video-expanded")) {
+      container.classList.remove("sponsor-video-expanded");
+      updateExpand();
+      expand.focus();
+    }
+  });
+  controls.append(mute, expand);
+  return controls;
+}
+
 async function renderAutonomousSponsor(options, route = sponsorRoute) {
   const user = state.user;
   try {
@@ -336,25 +378,34 @@ async function renderAutonomousSponsor(options, route = sponsorRoute) {
       if (options?.method === "POST") sponsorForm.reset();
       return;
     }
+    if (!sponsorBanner.closest(".page-section").classList.contains("active")) return;
     const container = document.querySelector("#autonomousSponsorMedia");
     sponsorBanner.hidden = !sponsor;
     if (!sponsor) {
       container.replaceChildren();
       return;
     }
-    if (container.firstElementChild?.getAttribute("src") === sponsor.url) return;
+    if (container.firstElementChild?.getAttribute("src") === sponsor.url) {
+      const video = container.querySelector("video");
+      if (video?.paused) video.play().catch(() => {});
+      return;
+    }
     document.querySelector("#autonomousSponsorName").textContent = sponsor.name;
     const media = document.createElement(sponsor.type === "video" ? "video" : "img");
     if (sponsor.type === "video") {
-      media.controls = true;
+      media.autoplay = true;
+      media.loop = true;
       media.muted = true;
+      media.defaultMuted = true;
       media.playsInline = true;
       media.preload = "metadata";
     } else {
       media.alt = `Publicidade de ${sponsor.name}`;
     }
     media.src = sponsor.url;
-    container.replaceChildren(media);
+    container.classList.remove("sponsor-video-expanded");
+    if (sponsor.type === "video") container.replaceChildren(media, createSponsorVideoControls(media, container));
+    else container.replaceChildren(media);
   } catch (error) {
     if (state.user === user && user.role === "owner") showToast(error.message);
   }
@@ -2649,6 +2700,8 @@ function showSection(sectionName) {
   if (sectionName === "mechanicalTom") {
     if (state.user?.role === "owner") refreshAutonomousApplications();
     if (["owner", "autonomous"].includes(state.user?.role)) renderAutonomousSponsor();
+  } else {
+    sponsorBanner.querySelector("video")?.pause();
   }
   elements.securitySection.classList.toggle("active", sectionName === "security");
   elements.pageTitle.textContent = titles[sectionName] || "Inventário";
