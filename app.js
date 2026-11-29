@@ -943,14 +943,13 @@ function setupRoleUi() {
       (role === "owner" && ownerSections.includes(section)) ||
       (isOperationalRole(role) && managerSections.includes(section)) ||
       (role === "employee" && employeeSections.includes(section)) ||
-      (role === "autonomous" && ["mechanicalTom", "serviceHistory", "security"].includes(section));
+      (role === "autonomous" && ["mechanicalTom", "serviceHistory", "autonomousSales", "security"].includes(section));
     button.hidden = !visible || (button.hasAttribute("data-owner-only") && role !== "owner");
     if (role !== "owner" && button.dataset.teamMode === "create") button.hidden = true;
   });
   document.querySelector("#autonomousApplicationsPanel").hidden = role !== "owner";
   document.querySelector("#autonomousServicesPanel").hidden = role !== "autonomous";
   document.querySelector("#autonomousHistorySearch").hidden = role !== "autonomous";
-  document.querySelector("#autonomousSalesPanel").hidden = role !== "autonomous";
   document.querySelector('[data-section="attendance"]').style.order = role === "employee" ? "-1" : "";
   document.querySelector('[data-section="inventory"]').style.order = role === "employee" ? "1" : "";
 
@@ -2272,6 +2271,7 @@ function showSection(sectionName) {
       : "Equipe/Fila",
     attendance: "Início",
     serviceHistory: "Histórico",
+    autonomousSales: "Serviços vendidos",
     mechanicalTom: "Mechanical Tom",
     security: "Segurança e dados",
   };
@@ -2282,6 +2282,7 @@ function showSection(sectionName) {
   elements.teamSection.classList.toggle("active", sectionName === "team");
   elements.attendanceSection.classList.toggle("active", sectionName === "attendance");
   elements.serviceHistorySection.classList.toggle("active", sectionName === "serviceHistory");
+  document.querySelector("#autonomousSalesSection").classList.toggle("active", sectionName === "autonomousSales");
   document.querySelector("#mechanicalTomSection").classList.toggle("active", sectionName === "mechanicalTom");
   if (sectionName === "mechanicalTom" && state.user?.role === "owner") refreshAutonomousApplications();
   elements.securitySection.classList.toggle("active", sectionName === "security");

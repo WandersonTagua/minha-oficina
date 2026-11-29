@@ -228,6 +228,10 @@
             <span class="nav-icon">▤</span>
             Histórico
           </button>
+          <button class="nav-item" data-section="autonomousSales" hidden>
+            <span class="nav-icon" aria-hidden="true">$</span>
+            Serviços vendidos
+          </button>
           <button class="nav-item" data-section="security">
             <span class="nav-icon">◆</span>
             Segurança e dados
@@ -830,8 +834,20 @@
             <span class="eyebrow">SERVIÇOS</span>
             <h2>Histórico de serviços</h2>
             <p>Serviços finalizados ou rejeitados ficam registrados aqui.</p>
-            <article class="card team-card" id="autonomousSalesPanel" hidden>
-              <h3>Serviços vendidos</h3>
+            <label class="field" id="autonomousHistorySearch" hidden>Pesquisar por placa
+              <input id="autonomousHistoryPlate" type="search" placeholder="Ex.: ABC1D23" />
+            </label>
+            <div class="card team-card service-inbox-card">
+              <h3>Registros</h3>
+              <div class="service-list" id="serviceHistoryList"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page-section" id="autonomousSalesSection">
+          <div class="attendance-mobile">
+            <article class="card team-card">
+              <h2>Serviços vendidos</h2>
               <form class="service-response-form" id="autonomousSalesForm">
                 <div class="form-grid">
                   <label class="field"><span>Data inicial</span><input name="from" type="date" required /></label>
@@ -841,13 +857,6 @@
               </form>
               <div class="service-list" id="autonomousSalesResults" aria-live="polite"></div>
             </article>
-            <label class="field" id="autonomousHistorySearch" hidden>Pesquisar por placa
-              <input id="autonomousHistoryPlate" type="search" placeholder="Ex.: ABC1D23" />
-            </label>
-            <div class="card team-card service-inbox-card">
-              <h3>Registros</h3>
-              <div class="service-list" id="serviceHistoryList"></div>
-            </div>
           </div>
         </section>
       </main>
@@ -956,6 +965,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=42"></script>
+    <script src="/app.js?v=43"></script>
   </body>
 </html>
