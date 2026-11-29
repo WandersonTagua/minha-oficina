@@ -25,17 +25,10 @@ function renderOrganizationBrand(organization = {}) {
   });
   tvElements.brandMarks.forEach((mark) => {
     mark.classList.toggle("has-logo", Boolean(logo));
-    mark.replaceChildren();
-    if (!logo) {
-      const fallback = document.createElement("span");
-      fallback.textContent = "MO";
-      mark.append(fallback);
-      return;
-    }
     const image = document.createElement("img");
-    image.src = logo;
-    image.alt = `Logo ${name}`;
-    mark.append(image);
+    image.src = logo || "/icon-192.png?v=46";
+    image.alt = logo ? `Logo ${name}` : "";
+    mark.replaceChildren(image);
   });
 }
 

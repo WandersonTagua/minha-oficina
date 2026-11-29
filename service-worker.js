@@ -1,17 +1,19 @@
-const CACHE_NAME = "minha-oficina-shell-v45";
+const CACHE_NAME = "minha-oficina-shell-v46";
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/styles.css?v=45",
-  "/app.js?v=45",
+  "/styles.css?v=46",
+  "/app.js?v=46",
   "/tv",
   "/tv.html",
-  "/tv.css",
-  "/tv.js",
-  "/manifest.webmanifest",
-  "/icon.svg",
-  "/icon-192.png",
-  "/icon-512.png",
+  "/tv.css?v=46",
+  "/tv.js?v=46",
+  "/manifest.webmanifest?v=46",
+  "/favicon.png?v=46",
+  "/apple-touch-icon.png?v=46",
+  "/icon-192.png?v=46",
+  "/icon-512.png?v=46",
+  "/icon-maskable.png?v=46",
   "/termos",
   "/privacidade",
 ];
@@ -54,8 +56,8 @@ self.addEventListener("push", (event) => {
   const title = data.title || "Minha Oficina";
   const options = {
     body: data.body || "Você recebeu uma atualização da oficina.",
-    icon: "/icon-192.png",
-    badge: "/icon-192.png",
+    icon: "/icon-192.png?v=46",
+    badge: "/icon-192.png?v=46",
     data: {
       url: data.url || "/",
       serviceId: data.serviceId || "",

@@ -418,15 +418,10 @@ function renderOrganizationBrand() {
   const logo = state.user?.organizationLogo || "";
   document.querySelectorAll(".app-shell .brand-mark, .report .brand-mark").forEach((mark) => {
     mark.classList.toggle("has-logo", Boolean(logo));
-    mark.replaceChildren();
-    if (logo) {
-      const image = document.createElement("img");
-      image.src = logo;
-      image.alt = state.user?.organizationName || "Logotipo da oficina";
-      mark.append(image);
-    } else {
-      mark.append(createElement("span", "", "MO"));
-    }
+    const image = document.createElement("img");
+    image.src = logo || "/icon-192.png?v=46";
+    image.alt = logo ? state.user?.organizationName || "Logotipo da oficina" : "";
+    mark.replaceChildren(image);
   });
 
   document.querySelectorAll("[data-organization-logo]").forEach((slot) => {

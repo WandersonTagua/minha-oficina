@@ -55,9 +55,11 @@ Arquivos que devem ir:
 
 - `.gitignore`
 - `app.js`
-- `icon.svg`
+- `favicon.png`
+- `apple-touch-icon.png`
 - `icon-192.png`
 - `icon-512.png`
+- `icon-maskable.png`
 - `index.html`
 - `manifest.webmanifest`
 - `package.json`
