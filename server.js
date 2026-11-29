@@ -709,6 +709,12 @@ function normalizeCoordinate(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+function parseWorkshopCoordinate(value) {
+  const text = String(value ?? "").trim().replace(",", ".");
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return null;
+  return normalizeCoordinate(text);
+}
+
 function distanceInMeters(from, to) {
   const earthRadius = 6371000;
   const toRadians = (value) => (value * Math.PI) / 180;
@@ -2600,8 +2606,13 @@ async function handleApi(request, response, pathname) {
     if (isOperationalRole(context.user.role) && context.user.organizationId) {
       const organization = findOrganization(context.store, context.user.organizationId);
       if (organization) {
-        const latitude = normalizeCoordinate(body.workshopLatitude);
-        const longitude = normalizeCoordinate(body.workshopLongitude);
+        const latitude = parseWorkshopCoordinate(body.workshopLatitude);
+        const longitude = parseWorkshopCoordinate(body.workshopLongitude);
+        const hasCoordinates = String(body.workshopLatitude ?? "").trim() || String(body.workshopLongitude ?? "").trim();
+        if (hasCoordinates && (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180)) {
+          sendJson(response, 400, { error: "Informe latitude entre -90 e 90 e longitude entre -180 e 180." });
+          return;
+        }
         organization.name = context.user.profile.shop || organization.name;
         organization.location ||= { latitude: null, longitude: null, radiusMeters: 150 };
         if (latitude !== null && longitude !== null) {

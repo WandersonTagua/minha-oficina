@@ -1524,19 +1524,23 @@ select {
 
 .location-config {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-  justify-content: space-between;
   padding: 12px;
   border: 1px solid rgba(202, 213, 220, 0.82);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.66);
 }
 
-.location-config small {
+#workshopLocationField small {
   color: var(--slate-600);
   font-size: 11px;
   line-height: 1.4;
+}
+
+#manualWorkshopLocationFields[hidden] {
+  display: none;
 }
 
 .tv-form-header {

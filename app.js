@@ -121,6 +121,8 @@ const elements = {
   profileShop: document.querySelector("#profileShop"),
   workshopLocationField: document.querySelector("#workshopLocationField"),
   useWorkshopLocationButton: document.querySelector("#useWorkshopLocationButton"),
+  manualWorkshopLocationButton: document.querySelector("#manualWorkshopLocationButton"),
+  manualWorkshopLocationFields: document.querySelector("#manualWorkshopLocationFields"),
   workshopLocationText: document.querySelector("#workshopLocationText"),
   workshopLatitude: document.querySelector("#workshopLatitude"),
   workshopLongitude: document.querySelector("#workshopLongitude"),
@@ -377,8 +379,8 @@ function getCurrentPosition(options = {}) {
 }
 
 function locationText(location) {
-  const latitude = Number(location?.latitude);
-  const longitude = Number(location?.longitude);
+  const latitude = Number.parseFloat(location?.latitude);
+  const longitude = Number.parseFloat(location?.longitude);
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
     return "Nenhuma localização cadastrada. Raio padrão: 150m.";
   }
@@ -1712,8 +1714,8 @@ function renderProfile() {
   elements.profileViewEmail.textContent = state.user?.email || "Não informado";
   const location = state.user?.organizationLocation || {};
   elements.workshopLocationField.hidden = !isOperationalRole(role);
-  elements.workshopLatitude.value = Number.isFinite(Number(location.latitude)) ? location.latitude : "";
-  elements.workshopLongitude.value = Number.isFinite(Number(location.longitude)) ? location.longitude : "";
+  elements.workshopLatitude.value = location.latitude ?? "";
+  elements.workshopLongitude.value = location.longitude ?? "";
   elements.workshopLocationText.textContent = locationText(location);
 
   elements.profileName.value = state.profile.name || "";
@@ -1728,11 +1730,19 @@ function setProfileEditMode(editing) {
   state.profileEditing = editing;
   elements.profileView.hidden = editing;
   elements.profileForm.hidden = !editing;
+  if (!editing) showManualWorkshopLocation(false);
+}
+
+function showManualWorkshopLocation(show) {
+  elements.manualWorkshopLocationFields.hidden = !show;
+  elements.manualWorkshopLocationButton.setAttribute("aria-expanded", String(show));
+  if (show) elements.workshopLatitude.focus();
 }
 
 async function useWorkshopCurrentLocation() {
   try {
     elements.useWorkshopLocationButton.disabled = true;
+    elements.manualWorkshopLocationButton.disabled = true;
     elements.workshopLocationText.textContent = "Obtendo localização...";
     const position = await getCurrentPosition();
     const location = {
@@ -1742,21 +1752,24 @@ async function useWorkshopCurrentLocation() {
     };
     elements.workshopLatitude.value = String(location.latitude);
     elements.workshopLongitude.value = String(location.longitude);
+    showManualWorkshopLocation(false);
     elements.workshopLocationText.textContent = locationText(location);
     showToast("Localização da oficina capturada. Salve os dados para confirmar.");
   } catch (error) {
-    elements.workshopLocationText.textContent = locationText({
-      latitude: elements.workshopLatitude.value,
-      longitude: elements.workshopLongitude.value,
-    });
+    elements.workshopLocationText.textContent = locationText(state.user?.organizationLocation);
     showToast(error.message || "Não foi possível obter a localização.");
   } finally {
     elements.useWorkshopLocationButton.disabled = false;
+    elements.manualWorkshopLocationButton.disabled = false;
   }
 }
 
 async function submitProfile(event) {
   event.preventDefault();
+  if (elements.useWorkshopLocationButton.disabled) {
+    showToast("Aguarde a captura da localização antes de salvar.");
+    return;
+  }
   const profile = {
     name: elements.profileName.value.trim(),
     specialty: elements.profileSpecialty.value.trim(),
@@ -2592,6 +2605,9 @@ elements.dispatchServiceForm.addEventListener("submit", submitDispatchService);
 elements.plateSearchInput.addEventListener("input", renderPlateSearchResults);
 elements.profileEditButton.addEventListener("click", () => setProfileEditMode(true));
 elements.useWorkshopLocationButton.addEventListener("click", useWorkshopCurrentLocation);
+elements.manualWorkshopLocationButton.addEventListener("click", () => {
+  showManualWorkshopLocation(elements.manualWorkshopLocationFields.hidden);
+});
 elements.loginForm.addEventListener("submit", submitLogin);
 elements.inviteRegisterForm.addEventListener("submit", submitInviteRegistration);
 elements.copyInviteLinkButton.addEventListener("click", copyInviteLink);

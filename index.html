@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=35" />
+    <link rel="stylesheet" href="/styles.css?v=36" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -458,10 +458,21 @@
                     <button class="button button-secondary" id="useWorkshopLocationButton" type="button">
                       Usar minha localização atual
                     </button>
-                    <small id="workshopLocationText">Nenhuma localização cadastrada.</small>
+                    <button class="button button-secondary" id="manualWorkshopLocationButton" type="button"
+                      aria-expanded="false" aria-controls="manualWorkshopLocationFields">Digitar coordenadas</button>
                   </div>
-                  <input id="workshopLatitude" type="hidden" />
-                  <input id="workshopLongitude" type="hidden" />
+                  <small id="workshopLocationText" aria-live="polite">Nenhuma localização cadastrada.</small>
+                  <div class="form-grid" id="manualWorkshopLocationFields" hidden>
+                    <label class="field">
+                      <span>Latitude</span>
+                      <input id="workshopLatitude" type="text" inputmode="text" autocomplete="off" placeholder="Ex.: -12.26640" />
+                    </label>
+                    <label class="field">
+                      <span>Longitude</span>
+                      <input id="workshopLongitude" type="text" inputmode="text" autocomplete="off" placeholder="Ex.: -38.96630" />
+                    </label>
+                    <small class="field-wide">No Google Maps, clique com o botão direito sobre a oficina e copie as coordenadas. A latitude vem primeiro.</small>
+                  </div>
                 </div>
               </div>
               <div class="form-footer">
@@ -885,6 +896,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=35"></script>
+    <script src="/app.js?v=36"></script>
   </body>
 </html>

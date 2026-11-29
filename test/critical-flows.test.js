@@ -221,12 +221,27 @@ test("fluxos críticos da oficina", async (context) => {
         shop: "Oficina Teste",
         specialty: "Gestão",
         phone: "75999999999",
-        workshopLatitude: -12.2664,
-        workshopLongitude: -38.9663,
+        workshopLatitude: "-12,2664",
+        workshopLongitude: "-38.9663",
       },
     });
     assert.equal(profile.response.status, 200);
     assert.equal(profile.body.user.organizationLocation.radiusMeters, 150);
+    assert.equal(profile.body.user.organizationLocation.latitude, -12.2664);
+    assert.equal(profile.body.user.organizationLocation.longitude, -38.9663);
+
+    for (const location of [
+      { workshopLatitude: "91", workshopLongitude: "0" },
+      { workshopLatitude: "0", workshopLongitude: "181" },
+      { workshopLatitude: "0", workshopLongitude: "" },
+    ]) {
+      const invalid = await request(baseUrl, "/api/profile", {
+        method: "PUT",
+        cookie: managerCookie,
+        body: location,
+      });
+      assert.equal(invalid.response.status, 400);
+    }
   });
 
   const mechanicLogin = await login(baseUrl, "wanderson@mecanico.teste", "12345678");
