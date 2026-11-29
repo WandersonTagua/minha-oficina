@@ -1632,7 +1632,7 @@ function createPendingServiceCard(service) {
       <input name="title" type="text" maxlength="140" minlength="3" required /></label>`}
     <label class="field">
       <span>Placa do veículo</span>
-      <input name="plate" type="text" placeholder="ABC1D23" required />
+      <input name="plate" type="text" placeholder="ABC-1234 ou ABC1D23" autocapitalize="characters" spellcheck="false" required />
     </label>
     <div class="service-actions">
       <button class="button button-secondary" type="button" data-lookup-vehicle>Pesquisar informações do veículo</button>
@@ -2830,7 +2830,7 @@ async function lookupVehicleForForm(form) {
     form.dataset.vehicleSource = data.source || "manual";
     const failureMessages = {
       not_configured: "Consulta externa sem configuração.",
-      invalid_plate: "Confira o formato da placa.",
+      invalid_plate: "Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).",
       not_found: "A consulta retornou sem dados para esta placa.",
       unexpected_response: "O provedor retornou uma resposta em formato inesperado.",
       timeout: "O provedor demorou para responder.",

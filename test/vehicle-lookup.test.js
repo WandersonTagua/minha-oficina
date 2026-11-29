@@ -90,6 +90,8 @@ test("consulta agrupada retorna a ficha técnica e não grava homologação", as
   assert.equal((await lookup("ABC4D56")).lookupStatus, "unexpected_response");
   assert.equal((await lookup("ABC5D67")).lookupStatus, "not_found");
   assert.equal((await lookup("ABC")).lookupStatus, "invalid_plate");
+  assert.equal((await lookup("abc-1234")).vehicle.plate, "ABC1234");
+  assert.equal(calls.at(-1).body.placa, "ABC1234");
   const store = JSON.parse(fs.readFileSync(dataFile, "utf8"));
-  assert.deepEqual(store.vehicles.map((vehicle) => vehicle.plate), ["ABC1D23"]);
+  assert.deepEqual(store.vehicles.map((vehicle) => vehicle.plate), ["ABC1D23", "ABC1234"]);
 });

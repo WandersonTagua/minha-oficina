@@ -469,6 +469,10 @@ function normalizePlate(value) {
   return String(value || "").replace(/[^a-z0-9]/gi, "").toLocaleUpperCase("pt-BR").slice(0, 12);
 }
 
+function isBrazilianPlate(plate) {
+  return /^[A-Z]{3}(?:\d{4}|\d[A-Z]\d{2})$/.test(plate);
+}
+
 function cleanVehicleData(body = {}) {
   return {
     plate: normalizePlate(body.plate),
@@ -563,7 +567,7 @@ async function lookupVehicleFromApi(plate) {
   const grouped = provider === "apibrasil-agrupados";
   const endpoint = vehicleApiUrl || (grouped ? groupedVehicleApiUrl : "");
   if (!endpoint || (grouped && !vehicleApiKey.trim())) return { lookupStatus: "not_configured" };
-  if (grouped && !/^[A-Z]{3}(?:\d{4}|\d[A-Z]\d{2})$/.test(plate)) return { lookupStatus: "invalid_plate" };
+  if (grouped && !isBrazilianPlate(plate)) return { lookupStatus: "invalid_plate" };
   const url = endpoint.replace("{plate}", encodeURIComponent(plate));
   const headers = vehicleAuthorizationHeader();
   const options = { headers, signal: null };
@@ -1190,13 +1194,10 @@ function servicesPayload(store, user) {
 }
 
 function startService(store, service, body, scope = "") {
-  const plate = sanitizeText(body.plate, 12).toLocaleUpperCase("pt-BR");
+  const plate = scope ? normalizePlate(body.plate) : sanitizeText(body.plate, 12).toLocaleUpperCase("pt-BR");
   const mileage = sanitizeText(body.mileage, 20);
   const dashboardPhoto = String(body.dashboardPhoto || "");
   if (!plate || !mileage || !dashboardPhoto.startsWith("data:image/")) return false;
-  if (scope && (!/^[A-Z]{3}(?:\d{4}|\d[A-Z]\d{2})$/.test(normalizePlate(plate)) || !/^\d+$/.test(mileage))) {
-    return false;
-  }
   const acceptedAt = new Date().toISOString();
   const vehicle = upsertVehicle(store, plate, cleanVehicleData({ ...body.vehicle, plate }), scope) || { plate };
   service.status = "running";
@@ -2555,6 +2556,14 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 400, { error: "Descreva o serviço com pelo menos 3 caracteres." });
       return;
     }
+    if (!isBrazilianPlate(normalizePlate(body.plate))) {
+      sendJson(response, 400, { error: "Informe uma placa antiga (ABC-1234) ou Mercosul (ABC1D23)." });
+      return;
+    }
+    if (!/^\d+$/.test(sanitizeText(body.mileage, 20))) {
+      sendJson(response, 400, { error: "Informe a quilometragem em números inteiros (ex.: 85420)." });
+      return;
+    }
     const service = {
       id: crypto.randomUUID(), autonomous: true, organizationId: "",
       mechanicId: context.user.id, mechanicName: context.user.name,
@@ -2568,7 +2577,7 @@ async function handleApi(request, response, pathname) {
       }
     }
     if (!startService(store, service, body, context.user.id)) {
-      sendJson(response, 400, { error: "Informe uma placa válida, a quilometragem e a foto do painel em funcionamento." });
+      sendJson(response, 400, { error: "Envie a foto do painel em funcionamento." });
       return;
     }
     store.services.push(service);
