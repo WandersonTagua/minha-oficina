@@ -1265,6 +1265,7 @@ function hasServiceFormInProgress() {
     if (form.contains(document.activeElement)) return true;
     const plate = form.elements.plate?.value.trim();
     const mileage = form.elements.mileage?.value.trim();
+    const vehicleOwnerName = form.elements.vehicleOwnerName?.value.trim();
     const rejectionReason = form.elements.rejectionReason?.value.trim();
     const observation = form.elements.observation?.value.trim();
     const vehicleBrand = form.elements.vehicleBrand?.value.trim();
@@ -1273,7 +1274,7 @@ function hasServiceFormInProgress() {
     const vehicleColor = form.elements.vehicleColor?.value.trim();
     const dashboardPhoto = form.elements.dashboardPhoto?.files?.length;
     const updatePhoto = form.elements.photo?.files?.length;
-    return Boolean(plate || mileage || rejectionReason || observation || vehicleBrand || vehicleModel || vehicleYear || vehicleColor || dashboardPhoto || updatePhoto);
+    return Boolean(plate || mileage || vehicleOwnerName || rejectionReason || observation || vehicleBrand || vehicleModel || vehicleYear || vehicleColor || dashboardPhoto || updatePhoto);
   });
 }
 
@@ -1326,6 +1327,9 @@ function createServiceSummary(service) {
   if (service.notes) item.append(createElement("p", "", service.notes));
   if (service.plate || service.mileage) {
     item.append(createElement("small", "service-meta", `Placa ${service.plate || "-"} · Km ${service.mileage || "-"}`));
+  }
+  if (service.acceptance?.vehicleOwnerName) {
+    item.append(createElement("small", "service-meta", `Proprietário: ${service.acceptance.vehicleOwnerName}`));
   }
   if (service.vehicle?.brand || service.vehicle?.model || service.vehicle?.year || service.vehicle?.color) {
     item.append(createElement("small", "service-meta", [
@@ -1451,6 +1455,10 @@ function createPendingServiceCard(service) {
       <small class="service-meta" data-vehicle-status>Preencha manualmente se a consulta não retornar dados.</small>
     </div>
     <div data-vehicle-details hidden></div>
+    <label class="field">
+      <span>Nome do proprietário (opcional)</span>
+      <input name="vehicleOwnerName" type="text" maxlength="120" autocomplete="off" />
+    </label>
     <label class="field">
       <span>Marca</span>
       <input name="vehicleBrand" type="text" placeholder="Ex.: Volkswagen" />
@@ -2389,6 +2397,7 @@ async function acceptService(event, serviceId) {
       body: JSON.stringify({
         plate: form.elements.plate.value.trim(),
         mileage: form.elements.mileage.value.trim(),
+        vehicleOwnerName: form.elements.vehicleOwnerName.value.trim(),
         dashboardPhoto,
         vehicle: {
           plate: form.elements.plate.value.trim(),

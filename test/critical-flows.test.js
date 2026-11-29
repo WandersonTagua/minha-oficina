@@ -309,6 +309,7 @@ test("fluxos críticos da oficina", async (context) => {
       body: {
         plate: "ABC1D23",
         mileage: "125000",
+        vehicleOwnerName: "  Maria de Teste  ",
         dashboardPhoto: "data:image/png;base64,AA==",
         vehicle: { brand: "Fiat", model: "Uno", year: "2020", color: "Prata" },
       },
@@ -316,6 +317,8 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(accepted.response.status, 200, JSON.stringify(accepted.body));
     assert.equal(accepted.body.mine[0].status, "running");
     assert.equal(accepted.body.mine[0].acceptance.plate, "ABC1D23");
+    assert.equal(accepted.body.mine[0].acceptance.vehicleOwnerName, "Maria de Teste");
+    assert.equal(accepted.body.mine[0].vehicle.vehicleOwnerName, undefined);
   });
 
   await context.test("usuário troca a própria senha", async () => {

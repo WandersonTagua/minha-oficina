@@ -1085,6 +1085,7 @@ function publicService(service) {
     acceptance: {
       plate: acceptance.plate || service.plate || "",
       mileage: acceptance.mileage || service.mileage || "",
+      vehicleOwnerName: acceptance.vehicleOwnerName || "",
       dashboardPhoto: acceptance.dashboardPhoto || service.dashboardPhoto || "",
       acceptedAt: acceptance.acceptedAt || service.acceptedAt || "",
       vehicle: acceptance.vehicle || service.vehicle || null,
@@ -2410,6 +2411,7 @@ async function handleApi(request, response, pathname) {
       service.acceptance = {
         plate,
         mileage,
+        vehicleOwnerName: sanitizeText(body.vehicleOwnerName, 120),
         dashboardPhoto: service.dashboardPhoto,
         vehicle: savedVehicle,
         acceptedAt,
