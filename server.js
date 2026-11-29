@@ -2437,7 +2437,7 @@ async function handleApi(request, response, pathname) {
       const body = await readJsonBody(request);
       const rejectionReason = sanitizeText(body.rejectionReason, 500);
       if (rejectionReason.length < 3) {
-        sendJson(response, 400, { error: "Informe o motivo da rejeiÃ§Ã£o do serviÃ§o." });
+        sendJson(response, 400, { error: "Informe o motivo da rejeição com pelo menos 3 caracteres." });
         return;
       }
       service.status = "rejected";

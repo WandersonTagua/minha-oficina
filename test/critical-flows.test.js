@@ -260,6 +260,32 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(attendance.body.mine.userId, mechanicId);
   });
 
+  await context.test("mecânico rejeita com apenas o motivo e volta à fila", async () => {
+    const dispatched = await request(baseUrl, "/api/services", {
+      method: "POST",
+      cookie: managerCookie,
+      body: { mechanicId, title: "Serviço para rejeitar" },
+    });
+    assert.equal(dispatched.response.status, 201);
+    const id = dispatched.body.active.find((service) => service.mechanicId === mechanicId).id;
+    const missingReason = await request(baseUrl, `/api/services/${id}/reject`, {
+      method: "POST",
+      cookie: mechanicCookie,
+      body: {},
+    });
+    assert.equal(missingReason.response.status, 400);
+    const rejectionReason = "Serviço fora da minha especialidade.";
+    const rejected = await request(baseUrl, `/api/services/${id}/reject`, {
+      method: "POST",
+      cookie: mechanicCookie,
+      body: { rejectionReason },
+    });
+    assert.equal(rejected.response.status, 200);
+    const service = rejected.body.history.find((item) => item.id === id);
+    assert.equal(service.status, "rejected");
+    assert.equal(service.rejectionReason, rejectionReason);
+  });
+
   let serviceId = "";
   await context.test("gestor despacha e mecânico aceita o serviço", async () => {
     const dispatched = await request(baseUrl, "/api/services", {
@@ -269,6 +295,13 @@ test("fluxos críticos da oficina", async (context) => {
     });
     assert.equal(dispatched.response.status, 201, JSON.stringify(dispatched.body));
     serviceId = dispatched.body.active[0].id;
+
+    const incomplete = await request(baseUrl, `/api/services/${serviceId}/accept`, {
+      method: "POST",
+      cookie: mechanicCookie,
+      body: { dashboardPhoto: "data:image/png;base64,AA==" },
+    });
+    assert.equal(incomplete.response.status, 400);
 
     const accepted = await request(baseUrl, `/api/services/${serviceId}/accept`, {
       method: "POST",

@@ -1452,7 +1452,7 @@ function createPendingServiceCard(service) {
     </label>
     <label class="field">
       <span>Motivo da rejeição</span>
-      <textarea name="rejectionReason" rows="3" placeholder="Obrigatório se rejeitar"></textarea>
+      <textarea name="rejectionReason" rows="3" placeholder="Para rejeitar, preencha apenas o motivo"></textarea>
     </label>
     <div class="service-actions">
       <button class="button button-primary" type="submit">Aceitar serviço</button>
@@ -2414,7 +2414,7 @@ async function rejectService(form, serviceId) {
   if (form.dataset.submitting === "true") return;
   const rejectionReason = form.elements.rejectionReason.value.trim();
   if (rejectionReason.length < 3) {
-    showToast("Descreva o motivo da rejeição.");
+    showToast("Informe o motivo da rejeição com pelo menos 3 caracteres.");
     form.elements.rejectionReason.focus();
     return;
   }
