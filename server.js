@@ -1255,7 +1255,7 @@ function startService(store, service, body, scope = "") {
   const plate = scope ? normalizePlate(body.plate) : sanitizeText(body.plate, 12).toLocaleUpperCase("pt-BR");
   const mileage = sanitizeText(body.mileage, 20);
   const dashboardPhoto = String(body.dashboardPhoto || "");
-  if (!plate || !mileage || !dashboardPhoto.startsWith("data:image/")) return false;
+  if (!plate || (!service.autonomous && !mileage) || !dashboardPhoto.startsWith("data:image/")) return false;
   const acceptedAt = new Date().toISOString();
   const vehicle = upsertVehicle(store, plate, cleanVehicleData({ ...body.vehicle, plate }), scope) || { plate };
   service.status = "running";
@@ -2688,7 +2688,8 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 400, { error: "Informe uma placa antiga (ABC-1234) ou Mercosul (ABC1D23)." });
       return;
     }
-    if (!/^\d+$/.test(sanitizeText(body.mileage, 20))) {
+    const mileage = sanitizeText(body.mileage, 20);
+    if (mileage && !/^\d+$/.test(mileage)) {
       sendJson(response, 400, { error: "Informe a quilometragem em números inteiros (ex.: 85420)." });
       return;
     }
@@ -2698,12 +2699,10 @@ async function handleApi(request, response, pathname) {
       title: "Atendimento", notes: sanitizeText(body.notes, 500),
       createdAt: new Date().toISOString(), startRequestId: requestId,
     };
-    if (body.platePhoto) {
-      service.platePhoto = sanitizeImageDataUrl(body.platePhoto);
-      if (!service.platePhoto) {
-        sendJson(response, 400, { error: "Envie uma foto da placa válida em JPEG, PNG ou WebP." });
-        return;
-      }
+    service.platePhoto = sanitizeImageDataUrl(body.platePhoto);
+    if (!service.platePhoto) {
+      sendJson(response, 400, { error: "Envie uma foto da placa válida em JPEG, PNG ou WebP." });
+      return;
     }
     if (!startService(store, service, body, context.user.id)) {
       sendJson(response, 400, { error: "Envie a foto do painel em funcionamento." });

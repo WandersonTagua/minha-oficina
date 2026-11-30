@@ -255,6 +255,7 @@ function showAuth() {
   document.body.classList.remove("authenticated");
   document.body.classList.add("auth-pending");
   elements.loginError.textContent = "";
+  restoreRememberedLoginEmail();
   elements.subscriptionNotice.hidden = true;
   showInviteRegister(Boolean(state.inviteToken));
   document.querySelector("#autonomousApplicationForm").reset();
@@ -1835,11 +1836,11 @@ function createPendingServiceCard(service) {
       <input name="vehicleColor" type="text" placeholder="Ex.: Branco" />
     </label>
     <label class="field">
-      <span>Quilometragem</span>
-      <input name="mileage" type="number" min="0" placeholder="Ex.: 85420" required />
+      <span>Quilometragem${service ? "" : " (opcional)"}</span>
+      <input name="mileage" type="number" min="0" placeholder="Ex.: 85420" ${service ? "required" : ""} />
     </label>
-    ${service ? "" : `<label class="field"><span>Foto da placa (opcional)</span>
-      <input name="platePhoto" type="file" accept="image/*" /></label>`}
+    ${service ? "" : `<label class="field"><span>Foto da placa (obrigatória)</span>
+      <input name="platePhoto" type="file" accept="image/*" required /></label>`}
     <label class="field">
       <span>Foto do painel em funcionamento</span>
       <input name="dashboardPhoto" type="file" accept="image/*" required />
@@ -3428,6 +3429,24 @@ async function resumeService(serviceId) {
   }
 }
 
+const rememberedLoginEmailKey = "minha-oficina-remembered-login-email";
+
+function restoreRememberedLoginEmail() {
+  let email = "";
+  try {
+    email = localStorage.getItem(rememberedLoginEmailKey) || "";
+  } catch {}
+  document.getElementById("rememberLoginEmail").checked = Boolean(email);
+  if (email) elements.loginEmail.value = email;
+}
+
+function rememberLoginEmail(email) {
+  try {
+    if (email) localStorage.setItem(rememberedLoginEmailKey, email);
+    else localStorage.removeItem(rememberedLoginEmailKey);
+  } catch {}
+}
+
 async function submitLogin(event) {
   event.preventDefault();
   elements.loginError.textContent = "";
@@ -3445,6 +3464,7 @@ async function submitLogin(event) {
       method: "POST",
       body: JSON.stringify(body),
     });
+    rememberLoginEmail(document.getElementById("rememberLoginEmail").checked ? user.email || body.email.trim() : "");
     elements.loginForm.reset();
     if (ownerSetup) showOwnerSetup(false);
     showAuthenticated(user);
@@ -3454,6 +3474,7 @@ async function submitLogin(event) {
   } catch (error) {
     if (ownerSetup && error.status === 409) {
       elements.loginForm.reset();
+      restoreRememberedLoginEmail();
       showOwnerSetup(false);
     }
     elements.loginError.textContent = error.message;
@@ -3615,6 +3636,9 @@ elements.manualWorkshopLocationButton.addEventListener("click", () => {
   showManualWorkshopLocation(elements.manualWorkshopLocationFields.hidden);
 });
 elements.loginForm.addEventListener("submit", submitLogin);
+document.getElementById("rememberLoginEmail").addEventListener("change", (event) => {
+  if (!event.currentTarget.checked) rememberLoginEmail("");
+});
 document.querySelector("#openAutonomousApplication").addEventListener("click", showAutonomousApplication);
 document.querySelector("#closeAutonomousApplication").addEventListener("click", () => showInviteRegister(false));
 document.querySelector("#autonomousApplicationForm").addEventListener("submit", submitAutonomousApplication);

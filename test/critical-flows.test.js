@@ -511,13 +511,18 @@ test("fluxos críticos da oficina", async (context) => {
 
     const start = (body) => request(baseUrl, "/api/services/start", { method: "POST", cookie: first.cookie, body });
     assert.equal((await start({ title: "Troca de óleo" })).response.status, 400);
+    const requiredPhotos = { platePhoto: "data:image/jpeg;base64,AA==", dashboardPhoto: "data:image/png;base64,AA==" };
+    assert.equal((await start({ plate: "ABC1D23", dashboardPhoto: requiredPhotos.dashboardPhoto })).response.status, 400);
+    assert.equal((await start({ plate: "ABC1D23", platePhoto: requiredPhotos.platePhoto })).response.status, 400);
+    assert.equal((await start({ plate: "ABC1D23", mileage: "-5", ...requiredPhotos })).response.status, 400);
     const oldPlate = await request(baseUrl, "/api/services/start", {
       method: "POST", cookie: second.cookie,
-      body: { plate: "abc-1234", mileage: "12500", dashboardPhoto: "data:image/png;base64,AA==" },
+      body: { plate: "abc-1234", ...requiredPhotos },
     });
     assert.equal(oldPlate.response.status, 201);
     assert.equal(oldPlate.body.mine[0].plate, "ABC1234");
     assert.equal(oldPlate.body.mine[0].vehicle.plate, "ABC1234");
+    assert.equal(oldPlate.body.mine[0].mileage, "");
     const order = {
       plate: "ABC1D23", mileage: "12345", requestId: "ordem-teste",
       dashboardPhoto: "data:image/png;base64,AA==",
