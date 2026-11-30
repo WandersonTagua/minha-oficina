@@ -3497,6 +3497,30 @@ document.getElementById("garageOil").addEventListener("click", () => {
   showToast("Tabela de Óleo é um recurso Premium. Disponível em breve.");
 });
 document.getElementById("garageObd").addEventListener("click", () => showToast("Códigos OBD2 disponíveis em breve."));
+
+const garageCalculator = document.getElementById("garageCalculator");
+document.getElementById("openGarageCalculator").addEventListener("click", () => garageCalculator.showModal());
+document.getElementById("closeGarageCalculator").addEventListener("click", () => garageCalculator.close());
+document.getElementById("garageCalculatorForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const { first, second, operation } = event.currentTarget.elements;
+  const result = document.getElementById("garageCalculatorResult");
+  const values = [first.value.trim(), second.value.trim()];
+  if (!values.every((value) => /^[-+]?(?:\d+(?:[,.]\d*)?|[,.]\d+)$/.test(value))) {
+    result.textContent = "Digite dois números válidos.";
+    return;
+  }
+  const [a, b] = values.map((value) => Number(value.replace(",", ".")));
+  if (operation.value === "/" && b === 0) {
+    result.textContent = "Não é possível dividir por zero.";
+    return;
+  }
+  const calculations = { "+": a + b, "-": a - b, "*": a * b, "/": a / b };
+  const value = calculations[operation.value];
+  result.textContent = Number.isFinite(value)
+    ? new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 10 }).format(value)
+    : "Resultado fora do intervalo.";
+});
 document.querySelector("#closeModalButton").addEventListener("click", closeToolModal);
 document.querySelector("#cancelModalButton").addEventListener("click", closeToolModal);
 document.querySelector("#photoPreview").addEventListener("click", () => elements.toolPhoto.click());
