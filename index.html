@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=61" />
+    <link rel="stylesheet" href="/styles.css?v=63" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -884,12 +884,18 @@
         </section>
 
         <section class="page-section" id="serviceHistorySection">
-          <div class="attendance-mobile">
-            <span class="eyebrow">SERVIÇOS</span>
-            <h2>Histórico de serviços</h2>
-            <p>Serviços finalizados ou rejeitados ficam registrados aqui.</p>
-            <label class="field" id="autonomousHistorySearch" hidden>Pesquisar por placa
-              <input id="autonomousHistoryPlate" type="search" placeholder="Ex.: ABC1D23" />
+          <div class="attendance-mobile garage-records">
+            <header class="garage-records-header">
+              <div>
+                <span class="eyebrow garage-records-legacy">SERVIÇOS</span>
+                <h2>Histórico de serviços</h2>
+                <p>Serviços finalizados ou rejeitados ficam registrados aqui.</p>
+              </div>
+              <button class="garage-records-back" type="button" data-garage-section="mechanicalTom">← Voltar</button>
+            </header>
+            <label class="field garage-history-search" id="autonomousHistorySearch" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
+              <input id="autonomousHistoryPlate" type="search" aria-label="Buscar por placa, cliente ou modelo" placeholder="Buscar por placa, cliente ou modelo…" />
             </label>
             <div class="card team-card service-inbox-card">
               <h3>Registros</h3>
@@ -899,9 +905,14 @@
         </section>
 
         <section class="page-section" id="autonomousSalesSection">
-          <div class="attendance-mobile">
-            <article class="card team-card">
-              <h2>Serviços vendidos</h2>
+          <div class="attendance-mobile garage-records">
+            <article class="card team-card garage-sales">
+              <header class="garage-records-header">
+                <div><h2>Serviços vendidos</h2><p class="garage-sales-caption">Resumo financeiro e ordens faturadas.</p></div>
+                <button class="garage-records-back" type="button" data-garage-section="mechanicalTom">← Voltar</button>
+              </header>
+              <button class="garage-records-back garage-sales-filter" id="garageSalesFilter" type="button"
+                aria-expanded="false" aria-controls="autonomousSalesForm">Alterar período</button>
               <form class="service-response-form" id="autonomousSalesForm">
                 <div class="form-grid">
                   <label class="field"><span>Data inicial</span><input name="from" type="date" required /></label>
@@ -909,7 +920,7 @@
                 </div>
                 <button class="button button-primary" type="submit">Buscar</button>
               </form>
-              <div class="service-list" id="autonomousSalesResults" aria-live="polite"></div>
+              <div class="service-list" id="autonomousSalesResults" aria-live="polite" tabindex="-1"></div>
             </article>
           </div>
         </section>
@@ -1028,6 +1039,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=60"></script>
+    <script src="/app.js?v=63"></script>
   </body>
 </html>

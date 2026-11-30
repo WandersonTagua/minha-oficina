@@ -259,6 +259,7 @@ function showAuth() {
   showInviteRegister(Boolean(state.inviteToken));
   document.querySelector("#autonomousApplicationForm").reset();
   document.querySelector("#autonomousSalesForm").reset();
+  setGarageSalesFilter(false);
   document.querySelector("#autonomousSalesResults").replaceChildren();
   resetAutonomousServiceForm();
 }
@@ -2183,17 +2184,51 @@ function createServiceHistoryCard(service) {
 
 function renderServiceHistory() {
   if (!elements.serviceHistoryList) return;
-  const plate = state.user?.role === "autonomous"
-    ? normalizePlate(document.querySelector("#autonomousHistoryPlate").value)
-    : "";
-  const history = (state.services.history || []).filter((service) => !plate || normalizePlate(service.plate).includes(plate));
+  const autonomous = state.user?.role === "autonomous";
+  const query = autonomous ? document.querySelector("#autonomousHistoryPlate").value.trim() : "";
+  const searchable = (text) => String(text || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const words = searchable(query).split(/\s+/);
+  const plate = normalizePlate(query);
+  const history = (state.services.history || []).filter((service) => {
+    if (!query || (plate && normalizePlate(service.plate).includes(plate))) return true;
+    const description = searchable([service.plate, service.acceptance?.vehicleOwnerName,
+      service.vehicle?.brand, service.vehicle?.model].filter(Boolean).join(" "));
+    return words.every((word) => description.includes(word));
+  });
   if (!history.length) {
     elements.serviceHistoryList.replaceChildren(
-      createElement("p", "tool-card-subtitle", plate ? "Nenhum serviço encontrado para essa placa." : "Nenhum serviço finalizado ou rejeitado ainda."),
+      createElement("p", "tool-card-subtitle", query ? "Nenhum serviço encontrado para essa busca." : "Nenhum serviço finalizado ou rejeitado ainda."),
     );
     return;
   }
-  elements.serviceHistoryList.replaceChildren(...history.map(createServiceHistoryCard));
+  const open = new Set(Array.from(elements.serviceHistoryList.querySelectorAll("details.garage-history-row[open]"),
+    (item) => item.dataset.serviceId));
+  elements.serviceHistoryList.replaceChildren(...history.map((service) => {
+    const card = createServiceHistoryCard(service);
+    if (!autonomous) return card;
+    const row = createElement("details", "garage-history-row");
+    row.dataset.serviceId = service.id;
+    row.open = open.has(service.id);
+    const summary = createElement("summary", "garage-history-summary");
+    const main = createElement("div", "garage-record-main");
+    const vehicle = [service.vehicle?.brand, service.vehicle?.model].filter(Boolean).join(" ");
+    const heading = createElement("div", "garage-record-heading");
+    if (service.plate) heading.append(createElement("span", "garage-plate-label", service.plate));
+    heading.append(createElement("strong", "", vehicle || service.title));
+    const subtitle = [service.acceptance?.vehicleOwnerName, vehicle && service.title].filter(Boolean).join(" · ");
+    main.append(heading);
+    if (subtitle) main.append(createElement("small", "service-meta", subtitle));
+    main.append(createElement("small", "service-meta", formatDateTime(service.finishedAt || service.rejectedAt)));
+    const hasAmount = Number.isInteger(service.chargedAmountCents);
+    summary.append(main, createElement("strong", hasAmount ? "garage-record-amount" : "service-meta",
+      hasAmount ? formatCurrency(service.chargedAmountCents / 100) : serviceStatusLabel(service.status)));
+    row.append(summary, card);
+    return row;
+  }));
+}
+
+function setGarageSalesFilter(open) {
+  document.getElementById("garageSalesFilter").setAttribute("aria-expanded", String(open));
 }
 
 async function searchAutonomousSales(event) {
@@ -2214,6 +2249,53 @@ async function searchAutonomousSales(event) {
     const params = new URLSearchParams({ from, to });
     const report = await api(`/api/services/sales?${params}`);
     if (state.user !== user) return;
+    if (user.role === "autonomous") {
+      const count = report.services.length;
+      const pricedCount = count - report.withoutAmount;
+      const totals = createElement("div", "garage-sales-metrics");
+      const [year, month] = from.split("-");
+      const monthEnd = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
+      const isMonth = from.endsWith("-01") && to === `${year}-${month}-${monthEnd}`;
+      const revenue = createElement("div", "garage-sales-metric garage-sales-revenue");
+      revenue.append(
+        createElement("span", "", isMonth ? "Faturamento do mês" : "Faturamento no período"),
+        createElement("strong", "", formatCurrency(report.totalCents / 100)),
+        createElement("small", "", from === to ? formatDate(from) : `${formatDate(from)} a ${formatDate(to)}`),
+      );
+      const ticket = createElement("div", "garage-sales-metric");
+      ticket.append(
+        createElement("span", "", "Ticket médio"),
+        createElement("strong", "", pricedCount ? formatCurrency(Math.round(report.totalCents / pricedCount) / 100) : "—"),
+        createElement("small", "", `${count} ${count === 1 ? "ordem concluída" : "ordens concluídas"}`),
+      );
+      totals.append(revenue, ticket);
+      const list = createElement("section", "garage-sales-list");
+      list.append(createElement("h3", "", "Últimos serviços faturados"));
+      if (!count) list.append(createElement("p", "service-meta", "Nenhum serviço finalizado no período."));
+      if (report.withoutAmount) list.append(createElement("p", "service-meta", `${report.withoutAmount} sem valor informado.`));
+      const historyById = new Map(state.services.history.map((service) => [service.id, service]));
+      for (const service of report.services) {
+        const item = createElement("article", "garage-sales-row");
+        const vehicle = historyById.get(service.id)?.vehicle;
+        const model = [vehicle?.brand, vehicle?.model].filter(Boolean).join(" ");
+        const main = createElement("div", "garage-record-main");
+        main.append(
+          createElement("strong", "", [model || service.title, service.plate && `(${service.plate})`].filter(Boolean).join(" ")),
+          createElement("small", "service-meta", [model && service.title, formatDateTime(service.finishedAt)].filter(Boolean).join(" · ")),
+        );
+        item.append(main, createElement("strong", "garage-record-amount",
+          service.chargedAmountCents === null ? "Valor não informado" : formatCurrency(service.chargedAmountCents / 100)));
+        if (service.serviceItems?.length) item.append(createServiceItemsList(service.serviceItems));
+        list.append(item);
+      }
+      results.replaceChildren(totals, list);
+      if (document.activeElement && form.contains(document.activeElement)) {
+        results.focus({ preventScroll: true });
+        results.scrollIntoView({ block: "nearest" });
+      }
+      setGarageSalesFilter(false);
+      return;
+    }
     results.replaceChildren(
       createElement("strong", "", `Total cobrado: ${formatCurrency(report.totalCents / 100)}`),
       createElement("p", "service-meta", `${report.services.length} serviço(s) finalizado(s)`),
@@ -2734,6 +2816,15 @@ function showSection(sectionName) {
   elements.attendanceSection.classList.toggle("active", sectionName === "attendance");
   elements.serviceHistorySection.classList.toggle("active", sectionName === "serviceHistory");
   document.querySelector("#autonomousSalesSection").classList.toggle("active", sectionName === "autonomousSales");
+  if (sectionName === "autonomousSales" && state.user?.role === "autonomous") {
+    const form = document.getElementById("autonomousSalesForm");
+    if (!form.elements.from.value && !form.elements.to.value) {
+      const [year, month] = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date()).split("-");
+      form.elements.from.value = `${year}-${month}-01`;
+      form.elements.to.value = `${year}-${month}-${new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()}`;
+      form.requestSubmit();
+    }
+  }
   document.querySelector("#mechanicalTomSection").classList.toggle("active", sectionName === "mechanicalTom");
   if (sectionName === "mechanicalTom") {
     if (state.user?.role === "owner") refreshAutonomousApplications();
@@ -3449,6 +3540,11 @@ document.querySelector("#autonomousApplicationForm").addEventListener("submit", 
 document.querySelector("#openAutonomousService").addEventListener("click", toggleAutonomousServiceForm);
 document.querySelector("#autonomousHistoryPlate").addEventListener("input", renderServiceHistory);
 document.querySelector("#autonomousSalesForm").addEventListener("submit", searchAutonomousSales);
+document.getElementById("garageSalesFilter").addEventListener("click", (event) => {
+  const expanded = event.currentTarget.getAttribute("aria-expanded") === "true";
+  setGarageSalesFilter(!expanded);
+  if (!expanded) document.getElementById("autonomousSalesForm").elements.from.focus();
+});
 elements.inviteRegisterForm.addEventListener("submit", submitInviteRegistration);
 elements.copyInviteLinkButton.addEventListener("click", copyInviteLink);
 document.querySelector("#generateInviteLinkButton").addEventListener("click", () => {

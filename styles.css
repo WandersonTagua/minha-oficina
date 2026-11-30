@@ -2989,3 +2989,122 @@ select {
   .auth-screen .auth-panel { padding: 8px 16px calc(22px + env(safe-area-inset-bottom)); }
   .auth-screen .auth-form { padding: 18px 12px 14px; }
 }
+
+.garage-records-back, .garage-sales-caption { display: none; }
+.garage-ui .garage-records-legacy { display: none; }
+.garage-ui .garage-records-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.garage-ui .garage-records-header h2 { margin: 0 0 4px; font-size: clamp(22px, 6vw, 29px); line-height: 1.15; }
+.garage-ui .garage-records-header p { display: block; margin: 0; color: var(--garage-muted); font-size: 13px; }
+.garage-ui .garage-records-back {
+  display: block;
+  flex: 0 0 auto;
+  padding: 7px 9px;
+  border: 1px solid var(--garage-line);
+  border-radius: 9px;
+  background: var(--garage-panel);
+  color: var(--garage-blue);
+  font-weight: 700;
+  font-size: 12px;
+}
+.garage-ui .garage-history-search { position: relative; margin-bottom: 14px; }
+.garage-ui .garage-history-search svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.garage-ui .garage-history-search input {
+  width: 100%;
+  min-height: 44px;
+  padding-left: 37px;
+  border: 1px solid var(--garage-line);
+  border-radius: 16px;
+  background: var(--garage-panel);
+}
+.garage-ui :is(#serviceHistorySection .service-inbox-card, .garage-sales) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.garage-ui #serviceHistorySection .service-inbox-card > h3 { display: none; }
+.garage-history-row {
+  border: 1px solid var(--garage-line);
+  border-radius: 17px;
+  background: var(--garage-panel);
+  color: var(--garage-text);
+}
+.garage-history-row:first-of-type { border-color: #3b6db878; }
+.garage-history-summary, .garage-sales-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 13px;
+}
+.garage-history-summary { list-style: none; cursor: pointer; }
+.garage-history-summary::-webkit-details-marker { display: none; }
+.garage-history-row > .service-history-card { margin: 0 10px 10px; }
+.garage-ui .garage-history-row > .service-history-card {
+  background: var(--garage-bg);
+  border-color: var(--garage-line);
+  color: var(--garage-text);
+}
+.garage-record-main { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.garage-record-main > strong, .garage-record-heading strong { font-size: 14px; }
+.garage-record-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.garage-plate-label { padding: 3px 6px; border-radius: 5px; background: #567bb528; color: var(--garage-gold); font-weight: 800; font-size: 11px; }
+.garage-record-amount { color: #52d3ac; font-size: 13px; white-space: nowrap; }
+.garage-day .garage-record-amount { color: #087555; }
+.garage-ui #autonomousSalesForm {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding: 10px 12px;
+  border: 1px solid var(--garage-line);
+  border-radius: 15px;
+  background: var(--garage-panel);
+}
+.garage-ui #autonomousSalesForm .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.garage-ui #autonomousSalesForm input { width: 100%; min-width: 0; padding-inline: 5px; }
+.garage-ui #autonomousSalesForm .button { min-height: 39px; padding-inline: 9px; }
+.garage-ui #autonomousSalesResults { margin-top: 14px; gap: 13px; }
+.garage-ui .garage-sales { display: flex; flex-direction: column; }
+.garage-ui .garage-sales .garage-records-header { order: -3; margin-bottom: 0; }
+.garage-ui .garage-sales-filter { align-self: flex-start; margin-top: 12px; }
+.garage-ui .garage-sales-filter[aria-expanded="false"] + #autonomousSalesForm { display: none; }
+.garage-ui .garage-sales-filter[aria-expanded="false"] ~ #autonomousSalesResults { order: -2; }
+.garage-ui #autonomousSalesResults { scroll-margin-top: 90px; }
+.garage-sales-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.garage-sales-metric, .garage-sales-list {
+  border: 1px solid var(--garage-line);
+  border-radius: 17px;
+  background: var(--garage-panel);
+  padding: 12px;
+}
+.garage-sales-metric { display: grid; align-content: center; gap: 7px; min-height: 102px; }
+.garage-sales-revenue { border-color: #9c6d31; background: linear-gradient(145deg, #3e2b1c, #261e1b); color: #fff6e9; }
+.garage-sales-metric > span, .garage-sales-list > h3 { color: var(--garage-muted); font-size: 11px; font-weight: 800; text-transform: uppercase; }
+.garage-sales-revenue > span { color: #ffc455; }
+.garage-sales-metric > strong { font-size: clamp(16px, 4.9vw, 25px); overflow-wrap: anywhere; }
+.garage-sales-metric > small { color: var(--garage-blue); font-size: 11px; }
+.garage-sales-revenue > small { color: #8ce4c9; }
+.garage-sales-list > h3 { margin: 0 0 5px; }
+.garage-sales-row { padding-inline: 0; }
+.garage-sales-row + .garage-sales-row { border-top: 1px solid var(--garage-line); }
+.garage-sales-row .garage-record-amount { color: var(--garage-gold); }
+.garage-sales-row > ul { grid-column: 1 / -1; margin-block: 0; }
+@media (max-width: 375px) {
+  .garage-ui #autonomousSalesForm { grid-template-columns: 1fr; }
+}
