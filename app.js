@@ -242,6 +242,7 @@ async function api(path, options = {}) {
 
 function showAuth() {
   state.user = null;
+  document.body.classList.remove("garage-ui", "garage-day");
   state.tools = [];
   state.mechanicTools = [];
   state.services = { availableMechanics: [], active: [], mine: [], history: [], all: [] };
@@ -549,6 +550,12 @@ function showAuthenticated(user) {
   elements.accountEmail.textContent = user.email;
   elements.accountAvatar.textContent = user.name?.charAt(0).toLocaleUpperCase("pt-BR") || "M";
   if (user.role === "autonomous") {
+    document.body.classList.add("garage-ui");
+    let dayMode = false;
+    try {
+      dayMode = localStorage.getItem("minha-oficina-garage-theme") === "day";
+    } catch {}
+    setGarageTheme(dayMode);
     setupRoleUi();
     showSection("mechanicalTom");
   }
@@ -1088,6 +1095,9 @@ function renderPlaylist() {
 
 function setupRoleUi() {
   const role = state.user?.role || "employee";
+  for (const id of ["garageClose", "garageTheme", "garageBottomNav", "garageBackdrop"]) {
+    document.getElementById(id).hidden = role !== "autonomous";
+  }
   if (role !== "owner") state.teamMode = "list";
   document.querySelectorAll("[data-section]").forEach((button) => {
     const section = button.dataset.section;
@@ -2100,6 +2110,7 @@ function renderEmployeeServices({ replaceServiceId, preserveFinishForm = false }
   const list = autonomous ? document.querySelector("#autonomousServicesList") : elements.employeeServicesList;
   if (!list) return;
   const services = state.services.mine || [];
+  if (autonomous) document.querySelector("#garageServiceCount").textContent = String(services.length);
   const cards = new Map([...list.children].filter((node) => node.dataset.serviceId).map((node) => [node.dataset.serviceId, node]));
   list.querySelector(":scope > .tool-card-subtitle")?.remove();
   for (const service of [...services].reverse()) {
@@ -2137,7 +2148,15 @@ function renderEmployeeServices({ replaceServiceId, preserveFinishForm = false }
     }
   }
   if (!list.children.length) {
-    list.append(createElement("p", "tool-card-subtitle", autonomous ? "Nenhum serviço em andamento." : "Nenhum serviço enviado para você agora."));
+    if (autonomous) {
+      const empty = createElement("div", "tool-card-subtitle garage-empty");
+      empty.append(document.getElementById("garageEmptyCar").content.cloneNode(true),
+        createElement("strong", "", "Nenhum serviço em andamento"),
+        createElement("span", "", "Toque em Iniciar serviço para abrir uma ordem."));
+      list.append(empty);
+    } else {
+      list.append(createElement("p", "tool-card-subtitle", "Nenhum serviço enviado para você agora."));
+    }
   }
 }
 
@@ -2724,6 +2743,10 @@ function showSection(sectionName) {
   }
   elements.securitySection.classList.toggle("active", sectionName === "security");
   elements.pageTitle.textContent = titles[sectionName] || "Inventário";
+  document.querySelectorAll("[data-garage-section]").forEach((button) => {
+    if (button.dataset.garageSection === sectionName) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
   document.querySelectorAll(".nav-item").forEach((button) => {
     const isActiveTeamMode = sectionName === "team" && button.dataset.section === "team"
       ? (button.dataset.teamMode || "list") === state.teamMode
@@ -2735,6 +2758,7 @@ function showSection(sectionName) {
   document.querySelector("#addToolButton").hidden = !showInventoryActions;
   document.querySelector("#reportButton").hidden = !showInventoryActions;
   elements.sidebar.classList.remove("open");
+  document.getElementById("mobileMenu").setAttribute("aria-expanded", "false");
 }
 
 async function submitTeam(event) {
@@ -3337,7 +3361,51 @@ document.querySelectorAll(".nav-item").forEach((button) => {
     if (button.dataset.section === "team") refreshOwnerRegistrations();
   });
 });
-document.querySelector("#mobileMenu").addEventListener("click", () => elements.sidebar.classList.toggle("open"));
+const garageMenuButton = document.getElementById("mobileMenu");
+garageMenuButton.setAttribute("aria-controls", "mainSidebar");
+garageMenuButton.addEventListener("click", () => {
+  garageMenuButton.setAttribute("aria-expanded", String(elements.sidebar.classList.toggle("open")));
+});
+for (const id of ["garageClose", "garageBackdrop"]) {
+  document.getElementById(id).addEventListener("click", () => {
+    elements.sidebar.classList.remove("open");
+    garageMenuButton.setAttribute("aria-expanded", "false");
+    garageMenuButton.focus();
+  });
+}
+
+function setGarageTheme(dayMode) {
+  document.body.classList.toggle("garage-day", dayMode);
+  const button = document.getElementById("garageTheme");
+  button.setAttribute("aria-label", dayMode ? "Ativar modo escuro" : "Ativar modo claro");
+  button.title = button.getAttribute("aria-label");
+}
+
+document.getElementById("garageTheme").addEventListener("click", () => {
+  const dayMode = !document.body.classList.contains("garage-day");
+  setGarageTheme(dayMode);
+  try {
+    localStorage.setItem("minha-oficina-garage-theme", dayMode ? "day" : "dark");
+  } catch {}
+});
+
+document.querySelectorAll("[data-garage-section]").forEach((button) => {
+  button.addEventListener("click", () => showSection(button.dataset.garageSection));
+});
+
+function focusGaragePlate() {
+  if (!document.querySelector("#mechanicalTomSection").classList.contains("active")) showSection("mechanicalTom");
+  const container = document.getElementById("autonomousServiceForm");
+  if (container.hidden) toggleAutonomousServiceForm();
+  else container.querySelector('[name="plate"]').focus();
+}
+
+document.getElementById("garageNewService").addEventListener("click", focusGaragePlate);
+document.getElementById("garagePlate").addEventListener("click", focusGaragePlate);
+document.getElementById("garageOil").addEventListener("click", () => {
+  showToast("Tabela de Óleo é um recurso Premium. Disponível em breve.");
+});
+document.getElementById("garageObd").addEventListener("click", () => showToast("Códigos OBD2 disponíveis em breve."));
 document.querySelector("#closeModalButton").addEventListener("click", closeToolModal);
 document.querySelector("#cancelModalButton").addEventListener("click", closeToolModal);
 document.querySelector("#photoPreview").addEventListener("click", () => elements.toolPhoto.click());

@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=59" />
+    <link rel="stylesheet" href="/styles.css?v=61" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -182,7 +182,8 @@
     </section>
 
     <div class="app-shell" id="appShell">
-      <aside class="sidebar">
+      <aside class="sidebar" id="mainSidebar">
+        <button class="garage-icon-button garage-close" id="garageClose" type="button" aria-label="Fechar menu" hidden>×</button>
         <a class="brand" href="#" aria-label="Minha Oficina">
           <span class="brand-mark"><img src="/icon-192.png?v=46" alt="" /></span>
           <span>
@@ -267,6 +268,7 @@
             <h1 id="pageTitle">Inventário</h1>
           </div>
           <div class="topbar-actions">
+            <button class="garage-icon-button" id="garageTheme" type="button" aria-label="Ativar modo claro" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button>
             <button class="button button-secondary" id="reportButton">
               <span>▤</span>
               Gerar relatório
@@ -837,15 +839,35 @@
               </form>
             </article>
             <div id="autonomousServicesPanel" hidden>
-              <article class="card team-card">
-                <h2>Meus serviços</h2>
+              <article class="card team-card garage-hero">
                 <p id="autonomousPlanLabel">Plano grátis</p>
+                <h2>Meus serviços</h2>
+                <p class="garage-hero-caption">Pronto para iniciar um novo atendimento</p>
+                <svg class="garage-hero-art" viewBox="0 0 128 105" aria-hidden="true">
+                  <path d="m13 76 45-25 54 27-47 25z" fill="#172a49" stroke="#5d78a3" stroke-width="2"/>
+                  <path d="m28 48 34-17 35 17v26L63 92 28 74z" fill="#182743"/>
+                  <path d="m28 48 34-17 35 17-34 17z" fill="#5477a6"/>
+                  <path d="m63 65 34-17v26L63 92z" fill="#0c1730"/>
+                  <path d="m38 48 24-12 18 9-24 12z" fill="#b3c5de"/>
+                  <path d="m26 59 61-26" fill="none" stroke="#d8e8ff" stroke-width="8" stroke-linecap="round"/>
+                  <circle cx="29" cy="58" r="11" fill="#e7f1ff"/><path d="m16 57 12-5 4 10-13 5z" fill="#243c69"/>
+                  <circle cx="93" cy="31" r="14" fill="#ffc94c" stroke="#ffe48a" stroke-width="3"/>
+                  <circle cx="93" cy="31" r="6" fill="#203557"/>
+                </svg>
                 <button class="button button-primary" id="openAutonomousService" type="button" aria-expanded="false"
                   aria-controls="autonomousServiceForm">Iniciar serviço</button>
                 <div id="autonomousServiceForm" hidden></div>
               </article>
+              <section class="garage-tools" aria-labelledby="garageToolsTitle">
+                <h3 id="garageToolsTitle">Ferramentas rápidas</h3>
+                <div class="garage-tools-grid">
+                  <button type="button" id="garageOil"><span class="garage-tool-icon garage-tool-oil" aria-hidden="true">♢</span><strong>Tabela de Óleo</strong><small>Premium</small></button>
+                  <button type="button" id="garageObd"><span class="garage-tool-icon garage-tool-obd" aria-hidden="true">▣</span><strong>Códigos OBD2</strong></button>
+                  <button type="button" id="garagePlate"><span class="garage-tool-icon garage-tool-plate" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></span><strong>Consulta Placa</strong></button>
+                </div>
+              </section>
               <article class="card team-card service-inbox-card">
-                <h3>Serviços em andamento</h3>
+                <h3 class="garage-services-title">Serviços em andamento <span id="garageServiceCount">0</span></h3>
                 <div class="service-list" id="autonomousServicesList"></div>
               </article>
               <article class="card team-card" id="autonomousSponsorBanner" hidden>
@@ -853,8 +875,8 @@
                 <h3 id="autonomousSponsorName"></h3>
                 <div id="autonomousSponsorMedia"></div>
               </article>
-              <details class="terms-box">
-                <summary>Versão Premium</summary>
+              <details class="terms-box garage-premium">
+                <summary><span aria-hidden="true">♛</span> Versão Premium</summary>
                 <p>Compra única para remover anúncios e liberar recursos extras. Disponibilidade em breve.</p>
               </details>
             </div>
@@ -892,6 +914,15 @@
           </div>
         </section>
       </main>
+      <template id="garageEmptyCar"><svg viewBox="0 0 80 42" aria-hidden="true"><path d="m4 27 13-7 11-13h26l12 13 10 7-36 13z" fill="#214479" opacity=".4" stroke="currentColor"/><path d="m15 26 3-7 10-2 7-8h19l11 10 3 9H15z"/><circle cx="26" cy="28" r="5"/><circle cx="59" cy="28" r="5"/></svg></template>
+      <button class="garage-backdrop" id="garageBackdrop" type="button" aria-label="Fechar menu" tabindex="-1" hidden></button>
+      <nav class="garage-bottom-nav" id="garageBottomNav" aria-label="Atalhos do Mecânico Autônomo" hidden>
+        <button type="button" data-garage-section="mechanicalTom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></svg>Início</button>
+        <button type="button" data-garage-section="serviceHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H5v16h14V5h-3M9 12h6m-6 4h6"/><rect x="8" y="3" width="8" height="4" rx="1"/></svg>Histórico</button>
+        <button type="button" class="garage-new" id="garageNewService" aria-label="Iniciar serviço"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button type="button" data-garage-section="autonomousSales"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20m5-15H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7"/></svg>Vendidos</button>
+        <button type="button" data-garage-section="security"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z"/></svg>Dados</button>
+      </nav>
     </div>
 
     <div class="modal-backdrop" id="toolModal" aria-hidden="true">
@@ -997,6 +1028,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=59"></script>
+    <script src="/app.js?v=60"></script>
   </body>
 </html>

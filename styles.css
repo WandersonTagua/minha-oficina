@@ -2689,3 +2689,303 @@ select {
   height: 100%;
   max-height: none;
 }
+
+/* Mecânico Autônomo */
+.garage-ui {
+  color-scheme: dark;
+  --garage-bg: #0e131d;
+  --garage-panel: #151d2b;
+  --garage-line: #2a3548;
+  --garage-text: #f2f5fc;
+  --garage-muted: #a6b2c6;
+  --garage-blue: #74abff;
+  --garage-gold: #ffc455;
+  --slate-900: var(--garage-text);
+  --slate-700: var(--garage-muted);
+  --slate-600: var(--garage-muted);
+  --slate-500: var(--garage-muted);
+  --slate-200: var(--garage-line);
+  --blue-600: var(--garage-blue);
+  --white: var(--garage-text);
+  color: var(--garage-text);
+  background: var(--garage-bg);
+}
+
+.garage-ui.garage-day {
+  color-scheme: light;
+  --garage-bg: #edf2fa;
+  --garage-panel: #fff;
+  --garage-line: #cfd9ea;
+  --garage-text: #182439;
+  --garage-muted: #4d5d75;
+  --garage-blue: #1b58ba;
+  --garage-gold: #815100;
+}
+
+.garage-ui .app-shell { display: block; }
+.garage-ui .main-content { width: 100%; min-width: 0; padding-bottom: calc(85px + env(safe-area-inset-bottom)); }
+.garage-ui .page-section { padding-inline: clamp(16px, 4vw, 32px); }
+.garage-ui .attendance-mobile { width: 100%; max-width: 720px; margin-inline: auto; }
+.garage-ui #autonomousServicesPanel { display: grid; gap: 20px; }
+.garage-ui #autonomousServicesPanel[hidden] { display: none; }
+.garage-ui :is(.card, .terms-box, .service-card) {
+  background: var(--garage-panel);
+  border: 1px solid var(--garage-line);
+  color: var(--garage-text);
+  box-shadow: none;
+}
+.garage-ui :is(.card, .terms-box) { border-radius: 22px; }
+.garage-ui .card::before { display: none; }
+.garage-ui .field { color: var(--garage-muted); }
+.garage-ui :is(input, select, textarea) {
+  background: var(--garage-bg);
+  border-color: var(--garage-line);
+  color: var(--garage-text);
+}
+.garage-ui .button-primary { background: linear-gradient(110deg, #347eef, #2357d7); color: #fff; }
+.garage-ui .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  display: flex;
+  gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top)) clamp(16px, 4vw, 32px) 12px;
+  background: var(--garage-bg);
+  border-bottom: 1px solid var(--garage-line);
+  color: var(--garage-text);
+}
+.garage-ui .topbar-title { flex: 1; display: flex; flex-direction: column-reverse; }
+.garage-ui .topbar-title h1 { font-size: clamp(17px, 4.6vw, 25px); }
+.garage-ui .topbar-title .eyebrow { color: var(--garage-muted); font-size: 10px; letter-spacing: .05em; }
+.garage-ui .mobile-menu,
+.garage-icon-button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid var(--garage-line);
+  border-radius: 13px;
+  background: var(--garage-panel);
+  color: var(--garage-text);
+  font-size: 22px;
+}
+.garage-icon-button[hidden] { display: none; }
+.garage-ui #garageTheme { color: var(--garage-gold); }
+.garage-ui :is(.garage-icon-button, .garage-tools, .garage-bottom-nav, .garage-empty) svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.garage-ui .garage-hero {
+  position: relative;
+  padding: clamp(18px, 5vw, 30px);
+  overflow: hidden;
+  color: #f7faff;
+  background: radial-gradient(ellipse at 70% 0%, #2752a3 0, transparent 75%), linear-gradient(146deg, #203c7a, #151f42 86%);
+  border-color: #3c68b4;
+  box-shadow: 0 14px 30px #102d6680;
+}
+.garage-hero #autonomousPlanLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 12px;
+  padding: 5px 10px;
+  border: 1px solid #a9c9ff4d;
+  border-radius: 20px;
+  background: #e4edff1a;
+  color: #dce8ff;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.garage-hero #autonomousPlanLabel::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #ffca48; }
+.garage-ui .garage-hero h2 { position: relative; margin: 0 0 4px; color: #fff; font-size: clamp(25px, 7vw, 42px); line-height: 1.1; }
+.garage-hero-caption { position: relative; max-width: 68%; margin: 0; color: #cfdbf3; font-size: 14px; }
+.garage-hero-art { position: absolute; top: 24px; right: clamp(14px, 3vw, 30px); width: clamp(62px, 20vw, 125px); height: auto; pointer-events: none; }
+.garage-hero #openAutonomousService { position: relative; width: 100%; min-height: 51px; margin-top: 18px; border: 1px solid #75aaff; border-radius: 15px; }
+.garage-hero #openAutonomousService::before { content: "⊕"; margin-right: 8px; font-size: 20px; }
+.garage-hero #autonomousServiceForm { margin-top: 12px; }
+.garage-hero #autonomousServiceForm .service-card { color: var(--garage-text); }
+
+.garage-tools h3 { margin: 0 0 10px; color: var(--garage-muted); font-size: 13px; letter-spacing: .05em; text-transform: uppercase; }
+.garage-tools-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.garage-tools-grid button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 5px;
+  min-height: 88px;
+  padding: 9px 3px;
+  border: 1px solid var(--garage-line);
+  border-radius: 16px;
+  background: var(--garage-panel);
+  color: var(--garage-text);
+  font-size: clamp(10px, 3vw, 13px);
+  text-align: center;
+}
+.garage-tools-grid small { color: var(--garage-gold); font-size: 10px; }
+.garage-tool-icon { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid currentColor; border-radius: 12px; font-size: 20px; }
+.garage-tool-oil { color: var(--garage-gold); background: #e6a02919; }
+.garage-tool-obd { color: var(--garage-blue); background: #4489f322; }
+.garage-tool-plate { color: #34c59e; background: #26aa8122; }
+.garage-day .garage-tool-plate { color: #107b60; }
+.garage-services-title { display: flex; align-items: center; gap: 8px; }
+#garageServiceCount { min-width: 25px; padding: 3px 6px; border: 1px solid #4e87de55; border-radius: 20px; color: var(--garage-blue); background: #3d7bd620; font-size: 12px; text-align: center; }
+.garage-ui .garage-empty { display: grid; justify-items: center; gap: 7px; margin: 0; padding: 20px 12px; border: 1px dashed var(--garage-line); border-radius: 17px; text-align: center; }
+.garage-ui .garage-empty svg { width: 64px; height: 42px; color: var(--garage-blue); }
+.garage-empty strong { color: var(--garage-text); }
+.garage-empty span { color: var(--garage-muted); }
+.garage-ui #autonomousSponsorBanner { background: linear-gradient(135deg, #321b15, #211a21); border-color: #8d4e30; color: #fff0e6; }
+.garage-ui #autonomousSponsorBanner :is(h3, .eyebrow) { color: #ffbd72; }
+.garage-ui .garage-premium { border-color: #b58132; }
+.garage-premium summary { display: flex; align-items: center; gap: 10px; color: var(--garage-gold); list-style: none; }
+.garage-premium summary::-webkit-details-marker { display: none; }
+.garage-premium summary::after { content: "⌄"; margin-left: auto; }
+.garage-premium[open] summary::after { transform: rotate(180deg); }
+.garage-premium summary span { display: grid; place-items: center; width: 37px; height: 37px; border-radius: 12px; background: linear-gradient(135deg, #ffd25c, #f4961a); color: #1d170b; font-size: 20px; }
+
+.garage-ui .sidebar {
+  z-index: 35;
+  width: min(83vw, 340px);
+  padding-top: calc(22px + env(safe-area-inset-top));
+  padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  background: #151e2d;
+  color: #eef4ff;
+  transform: translateX(-110%);
+  visibility: hidden;
+  transition: transform 180ms ease, visibility 180ms;
+}
+.garage-ui .sidebar.open { transform: translateX(0); visibility: visible; }
+.garage-ui .sidebar .brand { padding-right: 41px; }
+.garage-ui .sidebar .nav-item { color: #e0e8f7; border-radius: 14px; padding-block: 13px; }
+.garage-ui .sidebar .nav-item.active { border-left: 4px solid #ffbd3f; background: #ffb94626; }
+.garage-ui .sidebar .nav-icon { color: #ffca62; }
+.garage-ui .sidebar .garage-close { position: absolute; top: calc(20px + env(safe-area-inset-top)); right: 12px; border-color: #344057; color: #e5edfc; background: #1b2638; }
+.garage-backdrop, .garage-bottom-nav { display: none; }
+.garage-ui.authenticated .app-shell:has(.sidebar.open) .garage-backdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  width: 100%;
+  border: 0;
+  background: #060a13b3;
+}
+.garage-ui.authenticated .garage-bottom-nav {
+  position: fixed;
+  z-index: 15;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  width: min(100%, 720px);
+  padding: 6px 6px calc(7px + env(safe-area-inset-bottom));
+  background: var(--garage-panel);
+  border: 1px solid var(--garage-line);
+  border-radius: 16px 16px 0 0;
+}
+.garage-bottom-nav button {
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  min-height: 46px;
+  padding: 2px;
+  background: transparent;
+  border: 0;
+  color: var(--garage-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.garage-bottom-nav button[aria-current="page"] { color: var(--garage-blue); }
+.garage-bottom-nav .garage-new { justify-self: center; align-self: start; width: 48px; height: 48px; margin-top: -13px; border: 1px solid #ffcc6f; border-radius: 15px; background: linear-gradient(145deg, #ffb53c, #f18a13); color: #1e1306; box-shadow: 0 4px 16px #f59b2666; }
+.garage-bottom-nav .garage-new svg { width: 26px; height: 26px; }
+.garage-ui :focus-visible { outline: 2px solid var(--garage-blue); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .garage-ui .sidebar { transition: none; }
+}
+
+.auth-screen {
+  color-scheme: dark;
+  --white: #f2f5fc;
+  --slate-900: #f2f5fc;
+  --slate-700: #c5d1e5;
+  --slate-600: #aebdd4;
+  --slate-500: #a6b2c6;
+  --slate-200: #354460;
+  --danger: #ff9fa2;
+  color: var(--slate-900);
+  background: radial-gradient(ellipse at 10% 5%, #192c54, transparent 52%), #0e131d;
+}
+
+.auth-screen .auth-visual {
+  background: radial-gradient(ellipse at 16% 82%, #244a91, transparent 65%),
+    radial-gradient(ellipse at 95% 5%, #58391e, transparent 35%), #121b2e;
+  border-right: 1px solid #2a3548;
+}
+
+.auth-screen .auth-brand .brand-mark {
+  border: 1px solid #ffbd4d;
+  border-radius: 15px;
+  background: #111827;
+  box-shadow: 0 5px 18px #e99b3055;
+}
+
+.auth-screen .auth-brand small { color: #a6b2c6; }
+.auth-screen .auth-panel { background: transparent; }
+.auth-screen .auth-card {
+  border: 1px solid #314262;
+  border-radius: 24px;
+  color: #f2f5fc;
+  background: linear-gradient(150deg, #1c2941, #151d2b 65%);
+  box-shadow: 0 22px 46px #060a1380;
+}
+.auth-screen .auth-login-card { width: min(460px, 100%); transform: none; }
+.auth-screen .auth-invite-card { width: min(760px, 100%); }
+.auth-screen .auth-form { gap: 14px; }
+.auth-screen .auth-form h2 { color: #f2f5fc; font-size: clamp(24px, 6vw, 32px); line-height: 1.15; }
+.auth-screen .auth-form p { color: #b1bdd2; font-size: 13px; line-height: 1.5; }
+.auth-screen .auth-form .form-error { color: var(--danger); }
+.auth-screen .auth-form .form-error:empty { display: none; }
+.auth-screen .auth-form .eyebrow,
+.auth-screen .auth-form a { color: #96bfff; }
+.auth-screen .auth-form :is(input:not([type="checkbox"]), textarea, select) {
+  min-height: 45px;
+  border: 1px solid #3a4a66;
+  border-radius: 12px;
+  color: #f2f5fc;
+  background: #111a2a;
+  font-size: 16px;
+}
+.auth-screen .auth-form ::placeholder { color: #9baac0; opacity: 1; }
+.auth-screen .auth-form .button { min-height: 45px; border-radius: 13px; }
+.auth-screen .auth-form .button-primary { color: #fff; background: linear-gradient(110deg, #2866df, #2249c3); border-color: #5d8cf5; }
+.auth-screen .auth-form .button-secondary { color: #ffce75; background: #ffb74817; border-color: #bd873d; }
+.auth-screen :focus-visible { outline: 2px solid #8bb6ff; outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  .auth-screen {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-height: 100svh;
+  }
+  .auth-screen .auth-visual {
+    min-height: auto;
+    padding: calc(17px + env(safe-area-inset-top)) max(18px, calc((100% - 460px) / 2)) 12px;
+    border-right: 0;
+    background: transparent;
+  }
+  .auth-screen .auth-pitch { display: none; }
+  .auth-screen .auth-panel { padding: 8px 16px calc(22px + env(safe-area-inset-bottom)); }
+  .auth-screen .auth-form { padding: 18px 12px 14px; }
+}
