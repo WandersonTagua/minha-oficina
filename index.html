@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=72" />
+    <link rel="stylesheet" href="/styles.css?v=73" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -76,6 +76,10 @@
             </label>
             <p class="form-error" id="loginError"></p>
             <button class="button button-primary auth-submit" id="loginSubmit" type="submit">Entrar na minha conta</button>
+            <div class="account-email-links" id="accountEmailLinks">
+              <button class="text-button" id="openPasswordRecovery" type="button">Esqueci minha senha</button>
+              <button class="text-button" id="openEmailConfirmation" type="button">Reenviar confirmação</button>
+            </div>
             <button class="button button-secondary" id="openAutonomousApplication" type="button">Cadastro gratuito para mecânico autônomo</button>
             <p class="legal-links"><a href="/termos" target="_blank">Termos de uso</a><span>•</span><a href="/privacidade" target="_blank">Política de privacidade</a></p>
           </form>
@@ -644,6 +648,12 @@
                 </div>
               </form>
 
+              <article class="profile-form card" id="accountEmailCard">
+                <h3>Confirmar meu e-mail</h3>
+                <p>Confirme o e-mail da conta para poder recuperar sua senha.</p>
+                <button class="button button-secondary" id="verifyExistingEmail" type="button">Enviar confirmação</button>
+              </article>
+
               <article class="profile-form card" id="backupCard">
                 <div class="tv-form-header">
                   <div>
@@ -947,6 +957,15 @@
       </nav>
     </div>
 
+    <dialog id="accountEmailDialog" class="account-email-dialog" aria-labelledby="accountEmailTitle">
+      <header><h2 id="accountEmailTitle"></h2><button id="closeAccountEmail" type="button" aria-label="Fechar">×</button></header>
+      <form id="accountEmailForm">
+        <label class="field" id="accountEmailAddressField">E-mail<input name="email" type="email" autocomplete="username" required /></label>
+        <label class="field" id="accountEmailPasswordField" hidden><span id="accountEmailPasswordLabel"></span><input name="password" type="password" minlength="8" maxlength="128" required disabled /></label>
+        <p id="accountEmailMessage" role="status"></p>
+        <button class="button button-primary" type="submit">Continuar</button>
+      </form>
+    </dialog>
     <dialog id="installAppDialog" class="garage-calculator install-app-dialog" aria-labelledby="installAppTitle">
       <header><h2 id="installAppTitle">Instalar aplicativo</h2><button id="closeInstallApp" type="button" aria-label="Fechar instruções">×</button></header>
       <ol id="installAppSteps"></ol>
@@ -1068,6 +1087,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=71"></script>
+    <script src="/app.js?v=73"></script>
   </body>
 </html>

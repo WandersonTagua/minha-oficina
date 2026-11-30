@@ -299,7 +299,7 @@ async function submitAutonomousApplication(event) {
   const message = document.querySelector("#autonomousApplicationMessage");
   button.disabled = true;
   try {
-    const { user } = await api("/api/mechanical-tom/applications", {
+    const { user, verificationRequired } = await api("/api/mechanical-tom/applications", {
       method: "POST",
       body: JSON.stringify({
         name: form.elements.name.value,
@@ -308,7 +308,14 @@ async function submitAutonomousApplication(event) {
         termsAccepted: form.elements.termsAccepted.checked,
       }),
     });
+    const email = form.elements.email.value.trim();
     form.reset();
+    if (verificationRequired) {
+      showInviteRegister(false);
+      elements.loginEmail.value = email;
+      showToast("Abra seu e-mail e use o link de confirmação para ativar sua conta.");
+      return;
+    }
     showAuthenticated(user);
     await refreshRoleData();
     renderAll();
@@ -523,6 +530,7 @@ function toggleAutonomousServiceForm() {
 function showOwnerSetup(enabled) {
   elements.loginForm.dataset.ownerSetup = String(enabled);
   document.querySelector("#openAutonomousApplication").hidden = enabled;
+  document.getElementById("accountEmailLinks").hidden = enabled;
   document.querySelector("#loginEyebrow").textContent = enabled ? "CONFIGURAÇÃO INICIAL" : "BEM-VINDO DE VOLTA";
   document.querySelector("#loginTitle").textContent = enabled ? "Crie a conta do dono" : "Acesse sua oficina";
   document.querySelector("#loginDescription").textContent = enabled
@@ -542,6 +550,7 @@ function showOwnerSetup(enabled) {
 
 function showAuthenticated(user) {
   state.user = user;
+  document.getElementById("accountEmailCard").hidden = Boolean(user.emailVerified);
   state.profile = {
     name: user.profile?.name || user.name || "",
     specialty: user.profile?.specialty || "",
@@ -732,6 +741,15 @@ async function syncPushSubscriptionQuietly() {
 }
 
 async function loadApp() {
+  const accountLink = new URLSearchParams(window.location.hash.slice(1));
+  const kind = accountLink.get("account");
+  const token = accountLink.get("token");
+  if (["verify", "reset"].includes(kind) && token) {
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    showAuth();
+    openAccountEmail(kind, token);
+    return;
+  }
   state.inviteToken = findInviteTokenFromUrl();
   if (state.inviteToken) {
     showAuth();
@@ -3430,6 +3448,78 @@ async function resumeService(serviceId) {
 }
 
 const rememberedLoginEmailKey = "minha-oficina-remembered-login-email";
+
+const accountEmailDialog = document.getElementById("accountEmailDialog");
+const accountEmailForm = document.getElementById("accountEmailForm");
+let accountEmailLinkToken = "";
+
+function openAccountEmail(kind, token = "") {
+  accountEmailLinkToken = token;
+  accountEmailForm.reset();
+  accountEmailForm.dataset.kind = kind;
+  const { email, password } = accountEmailForm.elements;
+  document.getElementById("accountEmailAddressField").hidden = Boolean(token);
+  document.getElementById("accountEmailPasswordField").hidden = !token;
+  email.disabled = Boolean(token);
+  password.disabled = !token;
+  email.value = token ? "" : elements.loginEmail.value.trim();
+  password.autocomplete = kind === "reset" ? "new-password" : "current-password";
+  document.getElementById("accountEmailPasswordLabel").textContent = kind === "reset" ? "Nova senha" : "Senha atual da conta";
+  document.getElementById("accountEmailTitle").textContent = kind === "reset"
+    ? (token ? "Definir nova senha" : "Recuperar senha")
+    : (token ? "Confirmar e-mail" : "Reenviar confirmação");
+  document.getElementById("accountEmailMessage").textContent = "";
+  accountEmailForm.querySelector("button").textContent = token ? "Confirmar" : "Enviar e-mail";
+  accountEmailDialog.showModal();
+}
+
+accountEmailDialog.addEventListener("close", () => {
+  accountEmailLinkToken = "";
+  accountEmailForm.reset();
+});
+document.getElementById("closeAccountEmail").addEventListener("click", () => accountEmailDialog.close());
+document.getElementById("openPasswordRecovery").addEventListener("click", () => openAccountEmail("reset"));
+document.getElementById("openEmailConfirmation").addEventListener("click", () => openAccountEmail("verify"));
+accountEmailForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  const kind = accountEmailForm.dataset.kind;
+  const token = accountEmailLinkToken;
+  const message = document.getElementById("accountEmailMessage");
+  const { email, password } = accountEmailForm.elements;
+  button.disabled = true;
+  try {
+    await api(`/api/auth/account-email/${token ? "complete" : "request"}`, {
+      method: "POST",
+      body: JSON.stringify(token ? { kind, token, password: password.value } : { kind, email: email.value }),
+    });
+    if (token) {
+      accountEmailDialog.close();
+      showToast(kind === "verify" ? "E-mail confirmado. Entre na sua conta." : "Senha atualizada. Entre com a nova senha.");
+    } else {
+      message.textContent = kind === "reset"
+        ? "Se o e-mail estiver confirmado, você receberá o link de recuperação."
+        : "Se houver uma confirmação pendente, você receberá um novo link.";
+    }
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("verifyExistingEmail").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await api("/api/auth/account-email/request", { method: "POST", body: JSON.stringify({ kind: "verify" }) });
+    showToast("Confira a caixa de entrada do e-mail da sua conta.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 function restoreRememberedLoginEmail() {
   let email = "";

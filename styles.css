@@ -3176,6 +3176,27 @@ select {
 .auth-screen .auth-form .button { min-height: 45px; border-radius: 13px; }
 .auth-screen .auth-form .button-primary { color: #fff; background: linear-gradient(110deg, #2866df, #2249c3); border-color: #5d8cf5; }
 .auth-screen .auth-form .button-secondary { color: #ffce75; background: #ffb74817; border-color: #bd873d; }
+.account-email-links:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.auth-screen .account-email-links button { color: #96bfff; min-height: 36px; }
+.account-email-dialog {
+  color-scheme: dark;
+  color: #f2f5fc;
+  background: #151d2b;
+  border: 1px solid #3a4a66;
+  border-radius: 18px;
+  width: min(420px, calc(100% - 32px));
+  padding: 18px;
+}
+.account-email-dialog::backdrop { background: #050911aa; }
+.account-email-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.account-email-dialog h2 { margin: 0; font-size: 20px; }
+.account-email-dialog header button { border: 0; background: transparent; color: inherit; font-size: 26px; }
+.account-email-dialog form { display: grid; gap: 12px; margin-top: 14px; }
+.account-email-dialog .field { color: #d5e1f4; }
+.account-email-dialog .field input { background: #111a2a; color: #f2f5fc; border: 1px solid #3a4a66; font-size: 16px; }
+.account-email-dialog p { margin: 0; color: #b1bdd2; }
+.account-email-dialog p:empty { display: none; }
+.account-email-dialog .button-primary { background: #2866df; color: #fff; }
 .auth-screen :focus-visible { outline: 2px solid #8bb6ff; outline-offset: 2px; }
 
 @media (max-width: 900px) {

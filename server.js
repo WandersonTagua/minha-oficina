@@ -18,6 +18,12 @@ const postgresStorage = storageBackend === "postgres"
   ? createPostgresStorage(process.env.DATABASE_URL, createEmptyStore)
   : null;
 const ownerSetupKey = String(process.env.OWNER_SETUP_KEY || "").trim();
+const resendApiKey = String(process.env.RESEND_API_KEY || "").trim();
+const emailFrom = String(process.env.ACCOUNT_EMAIL_FROM || "").trim();
+const accountEmailOrigin = String(process.env.ACCOUNT_EMAIL_ORIGIN || "").trim();
+const parsedAccountEmailOrigin = URL.canParse(accountEmailOrigin) ? new URL(accountEmailOrigin) : null;
+const accountEmailEnabled = Boolean(resendApiKey && emailFrom && parsedAccountEmailOrigin?.protocol === "https:"
+  && !parsedAccountEmailOrigin.username && !parsedAccountEmailOrigin.password);
 const devSeedKey = String(process.env.DEV_SEED_KEY || "").trim();
 const devSeedEnabledDefault = process.env.NODE_ENV === "production" ? "false" : "true";
 const devSeedEnabled = /^(1|true|yes|on)$/i.test(String(process.env.DEV_SEED_ENABLED || devSeedEnabledDefault).trim());
@@ -35,6 +41,7 @@ const subscriptionRetentionDays = 60;
 const registrationInviteLifetimeDays = 7;
 const accessLogRetentionDays = 183;
 const sessions = new Map();
+const accountEmailAttempts = new Map();
 const loginAttempts = new Map();
 const autonomousApplicationAttempts = new Map();
 const vehicleLookupsInProgress = new Map();
@@ -907,6 +914,36 @@ function createFreeAutonomousUser({ name, email, passwordData, acceptedAt, versi
   return user;
 }
 
+const accountEmailDigest = (token) => crypto.createHash("sha256").update(token).digest("hex");
+
+function prepareAccountEmail(user, kind) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const now = Date.now();
+  const minutes = kind === "verify" ? 60 : 30;
+  user.accountEmailAction = {
+    kind, email: user.email, digest: accountEmailDigest(token), issuedAt: now, expiresAt: now + minutes * 60_000,
+  };
+  const url = new URL("/", accountEmailOrigin);
+  url.hash = new URLSearchParams({ account: kind, token }).toString();
+  const subject = kind === "verify" ? "Confirme seu e-mail no Minha Oficina" : "Redefina sua senha do Minha Oficina";
+  return { from: emailFrom, to: [user.email], subject,
+    text: `${subject}\n\n${url.href}\n\nO link vale por ${minutes} minutos. Se você não solicitou, ignore esta mensagem.` };
+}
+
+async function sendAccountEmail(message) {
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify(message),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) console.error("Falha no envio de e-mail de conta. HTTP", response.status);
+  } catch {
+    console.error("Falha na comunicação com o serviço de e-mail de conta.");
+  }
+}
+
 function isOperationalRole(role) {
   return ["manager", "reception"].includes(role);
 }
@@ -931,6 +968,7 @@ function setUserPassword(user, password) {
   const passwordData = hashPassword(password);
   user.passwordSalt = passwordData.salt;
   user.passwordHash = passwordData.hash;
+  delete user.accountEmailAction;
 }
 
 function ensureSeedUser(store, data) {
@@ -1390,6 +1428,7 @@ function publicUser(user, store) {
     id: user.id,
     name: user.name,
     email: user.email,
+    emailVerified: user.emailVerifiedAddress === user.email,
     role: user.role || "manager",
     roleLabel: roleLabel(user.role || "manager"),
     ...(user.role === "autonomous" ? { autonomousPlan: user.autonomousPlan || "free" } : {}),
@@ -1801,9 +1840,16 @@ async function handleApi(request, response, pathname) {
       name, email, passwordData: hashPassword(password),
       acceptedAt: new Date().toISOString(), version: termsVersion,
     });
+    if (accountEmailEnabled) user.emailVerificationRequired = true;
+    const message = accountEmailEnabled ? prepareAccountEmail(user, "verify") : null;
     store.users.push(user);
-    recordApplicationAccess(store, user, request);
+    if (!message) recordApplicationAccess(store, user, request);
     await writeStore(store);
+    if (message) {
+      sendJson(response, 201, { verificationRequired: true });
+      void sendAccountEmail(message);
+      return;
+    }
     createSession(response, user.id, request);
     sendJson(response, 201, { user: publicUser(user, store) });
     return;
@@ -1841,6 +1887,10 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 403, { error: "Seu acesso está desativado. Fale com o responsável pela oficina." });
       return;
     }
+    if (user.emailVerificationRequired && user.emailVerifiedAddress !== user.email) {
+      sendJson(response, 403, { code: "email_unverified", error: "Confirme o e-mail antes de entrar." });
+      return;
+    }
     const organization = findOrganization(store, user.organizationId);
     const accessError = ["manager", "employee", "reception"].includes(user.role)
       ? subscriptionAccessError(organization)
@@ -1854,6 +1904,62 @@ async function handleApi(request, response, pathname) {
     await writeStore(store);
     createSession(response, user.id, request);
     sendJson(response, 200, { user: publicUser(user, store) });
+    return;
+  }
+
+  if (request.method === "POST" && ["/api/auth/account-email/request", "/api/auth/account-email/complete"].includes(pathname)) {
+    response.setHeader("Cache-Control", "no-store");
+    if (isRateLimited(request, accountEmailAttempts)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde alguns minutos." });
+      return;
+    }
+    recordFailedLogin(request, accountEmailAttempts);
+    const body = await readJsonBody(request);
+    const { kind } = body;
+    if (!["verify", "reset"].includes(kind)) {
+      sendJson(response, 400, { error: "Solicitação inválida." });
+      return;
+    }
+    const store = await readStore();
+    if (pathname.endsWith("/request")) {
+      if (!accountEmailEnabled) {
+        sendJson(response, 503, { error: "O envio de e-mails ainda não está disponível." });
+        return;
+      }
+      const email = normalizeEmail(body.email);
+      const session = kind === "verify" && !email ? getSession(request) : null;
+      const user = store.users.find((item) => item.active !== false && (session ? item.id === session.userId : item.email === email));
+      const eligible = user && (kind === "reset" ? user.emailVerifiedAddress === user.email
+        : user.emailVerifiedAddress !== user.email && (session || user.emailVerificationRequired));
+      let message;
+      if (eligible && !(user.accountEmailAction?.issuedAt > Date.now() - 60_000)) {
+        message = prepareAccountEmail(user, kind);
+        await writeStore(store);
+      }
+      sendJson(response, 200, { ok: true });
+      if (message) void sendAccountEmail(message);
+      return;
+    }
+    const token = typeof body.token === "string" ? body.token : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    const digest = /^[A-Za-z0-9_-]{43}$/.test(token) ? accountEmailDigest(token) : null;
+    const user = digest && store.users.find((item) => item.active !== false
+      && item.accountEmailAction?.digest === digest && item.accountEmailAction.kind === kind
+      && item.accountEmailAction.email === item.email && item.accountEmailAction.expiresAt > Date.now());
+    if (!user || (kind === "reset" && user.emailVerifiedAddress !== user.email)) {
+      sendJson(response, 400, { error: "Este link é inválido ou expirou. Solicite outro e-mail." });
+      return;
+    }
+    if (password.length < 8 || password.length > 128 || (kind === "verify" && !passwordMatches(password, user))) {
+      sendJson(response, 400, { error: kind === "verify" ? "Informe a senha atual da conta." : "Informe uma senha de 8 a 128 caracteres." });
+      return;
+    }
+    if (kind === "verify") user.emailVerifiedAddress = user.email;
+    else setUserPassword(user, password);
+    delete user.accountEmailAction;
+    await writeStore(store);
+    if (kind === "reset") invalidateUserSessions(user.id);
+    sendJson(response, 200, { ok: true });
     return;
   }
 
@@ -2107,6 +2213,10 @@ async function handleApi(request, response, pathname) {
       return;
     }
     target.name = name;
+    if (target.email !== email) {
+      delete target.emailVerifiedAddress;
+      delete target.accountEmailAction;
+    }
     target.email = email;
     target.active = body.active !== false;
     target.profile ||= {};

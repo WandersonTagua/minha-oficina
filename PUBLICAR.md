@@ -228,3 +228,13 @@ Depois que o app estiver funcionando no endereço `onrender.com`, você pode:
 
 Você pode começar sem domínio. O endereço do Render já funciona com HTTPS e já
 permite instalar a PWA no celular.
+
+## E-mails de conta
+
+Para ativar confirmação de cadastro do Mecânico Autônomo e recuperação de senha, configure no serviço:
+
+- `RESEND_API_KEY`: chave de envio do Resend, mantida como segredo.
+- `ACCOUNT_EMAIL_FROM`: remetente de um domínio verificado, por exemplo `Minha Oficina <contas@seudominio.com.br>`.
+- `ACCOUNT_EMAIL_ORIGIN`: endereço HTTPS do ambiente que deve abrir os links, por exemplo `https://minha-oficina-dev.onrender.com` no Dev.
+
+Sem essas variáveis, o cadastro mantém o funcionamento anterior e o envio de e-mails fica indisponível. Contas existentes podem confirmar o próprio endereço em **Segurança e dados**. Apenas contas com e-mail confirmado podem pedir redefinição de senha.

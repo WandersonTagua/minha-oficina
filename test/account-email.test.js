@@ -1,0 +1,84 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+test("confirma e-mail antes de liberar a conta e recupera senha com link de uso único", async (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "minha-oficina-email-"));
+  process.env.DATA_FILE = path.join(directory, "store.json");
+  process.env.OWNER_SETUP_KEY = "setup-de-teste";
+  process.env.RESEND_API_KEY = "chave-de-teste";
+  process.env.ACCOUNT_EMAIL_FROM = "Minha Oficina <no-reply@example.com>";
+  process.env.ACCOUNT_EMAIL_ORIGIN = "https://dev.example.com";
+  process.env.NODE_ENV = "test";
+  const messages = [];
+  const fetch = globalThis.fetch;
+  context.mock.method(globalThis, "fetch", (url, options) => {
+    if (url !== "https://api.resend.com/emails") return fetch(url, options);
+    messages.push(JSON.parse(options.body));
+    return Promise.resolve(new Response(null, { status: 200 }));
+  });
+  const { server, createEmptyStore, hashPassword } = require("../server");
+  const store = createEmptyStore();
+  store.users.push({ id: "owner", role: "owner", active: true, email: "dono@example.com" });
+  const legacyPassword = hashPassword("senha-legada");
+  store.users.push({
+    id: "legacy", role: "autonomous", active: true, name: "Conta legada", email: "legacy@example.com",
+    passwordSalt: legacyPassword.salt, passwordHash: legacyPassword.hash,
+  });
+  fs.writeFileSync(process.env.DATA_FILE, JSON.stringify(store));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  context.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (route, body, cookie = "") => fetch(base + route, {
+    method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body),
+  });
+  const requestLink = (body, cookie) => post("/api/auth/account-email/request", body, cookie);
+  const complete = (body) => post("/api/auth/account-email/complete", body);
+  const tokenFrom = (message, kind) => {
+    const url = new URL(message.text.match(/https:\/\/\S+/)[0]);
+    assert.equal(url.origin, process.env.ACCOUNT_EMAIL_ORIGIN);
+    const params = new URLSearchParams(url.hash.slice(1));
+    assert.equal(params.get("account"), kind);
+    return params.get("token");
+  };
+
+  const email = "autonomo@example.com";
+  const password = "senha-antiga";
+  const newPassword = "senha-nova-123";
+  const login = (email, password) => post("/api/auth/login", { email, password });
+  const signup = await post("/api/mechanical-tom/applications", { name: "Mecânico Teste", email, password, termsAccepted: true });
+  assert.equal(signup.status, 201);
+  assert.deepEqual(await signup.json(), { verificationRequired: true });
+  assert.equal(signup.headers.get("set-cookie"), null);
+  assert.equal((await login(email, password)).status, 403);
+  assert.equal((await requestLink({ kind: "reset", email })).status, 200);
+  assert.equal(messages.length, 1);
+  const verificationToken = tokenFrom(messages[0], "verify");
+  assert.equal(fs.readFileSync(process.env.DATA_FILE, "utf8").includes(verificationToken), false);
+  assert.equal((await complete({ kind: "verify", token: verificationToken, password: "senha-errada" })).status, 400);
+  assert.equal((await complete({ kind: "verify", token: verificationToken, password })).status, 200);
+  assert.equal((await complete({ kind: "verify", token: verificationToken, password })).status, 400);
+
+  const signedIn = await login(email, password);
+  assert.equal((await signedIn.json()).user.emailVerified, true);
+  const cookie = signedIn.headers.get("set-cookie").split(";")[0];
+  assert.deepEqual(await (await requestLink({ kind: "reset", email: "nao-existe@example.com" })).json(), { ok: true });
+  assert.deepEqual(await (await requestLink({ kind: "reset", email })).json(), { ok: true });
+  assert.equal(messages.length, 2);
+  const resetToken = tokenFrom(messages[1], "reset");
+  assert.equal((await complete({ kind: "reset", token: resetToken, password: newPassword })).status, 200);
+  assert.equal((await complete({ kind: "reset", token: resetToken, password: newPassword })).status, 400);
+  assert.equal((await fetch(base + "/api/auth/me", { headers: { Cookie: cookie } })).status, 401);
+  assert.equal((await login(email, password)).status, 401);
+  assert.equal((await login(email, newPassword)).status, 200);
+
+  const legacy = await login("legacy@example.com", "senha-legada");
+  assert.equal((await legacy.json()).user.emailVerified, false);
+  assert.equal((await requestLink({ kind: "verify" }, legacy.headers.get("set-cookie").split(";")[0])).status, 200);
+  assert.equal(messages[2].to[0], "legacy@example.com");
+});
