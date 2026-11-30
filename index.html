@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=68" />
+    <link rel="stylesheet" href="/styles.css?v=69" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -943,6 +943,11 @@
       </nav>
     </div>
 
+    <dialog id="installAppDialog" class="garage-calculator install-app-dialog" aria-labelledby="installAppTitle">
+      <header><h2 id="installAppTitle">Instalar aplicativo</h2><button id="closeInstallApp" type="button" aria-label="Fechar instruções">×</button></header>
+      <ol id="installAppSteps"></ol>
+      <button class="button button-primary" id="doneInstallApp" type="button">Entendi</button>
+    </dialog>
     <dialog id="garageCalculator" class="garage-calculator" aria-labelledby="garageCalculatorTitle">
       <header><h2 id="garageCalculatorTitle">Calculadora</h2><button id="closeGarageCalculator" type="button" aria-label="Fechar calculadora">×</button></header>
       <form id="garageCalculatorForm">
@@ -1059,6 +1064,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=68"></script>
+    <script src="/app.js?v=69"></script>
   </body>
 </html>

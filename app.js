@@ -3469,16 +3469,25 @@ async function logout() {
 }
 
 async function installApp() {
-  if (!state.installPrompt) {
-    window.alert(
-      "No iPhone, abra este site no Safari, toque em Compartilhar e escolha Adicionar à Tela de Início. No Android, abra o menu do navegador e escolha Instalar aplicativo.",
-    );
-    return;
+  const prompt = state.installPrompt;
+  if (prompt) {
+    state.installPrompt = null;
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice.outcome === "accepted") elements.installButton.hidden = true;
+      return;
+    } catch {
+      // O menu do navegador ainda pode oferecer a instalação.
+    }
   }
-  state.installPrompt.prompt();
-  await state.installPrompt.userChoice;
-  state.installPrompt = null;
-  elements.installButton.hidden = true;
+  const steps = isAppleMobile
+    ? ["Abra o Minha Oficina no Safari.", "Toque em Compartilhar. Se necessário, abra o menu do Safari primeiro.", "Toque em Adicionar à Tela de Início.", "Se aparecer Abrir como App da Web, ative a opção e toque em Adicionar."]
+    : /android/i.test(navigator.userAgent)
+      ? ["Abra o Minha Oficina no Chrome.", "Toque no menu de três pontos.", "Escolha Instalar aplicativo ou Adicionar à tela inicial e confirme."]
+      : ["Abra o menu do navegador.", "Escolha Instalar aplicativo ou Instalar esta página como um app, se disponível."];
+  document.getElementById("installAppSteps").replaceChildren(...steps.map((step) => createElement("li", "", step)));
+  document.getElementById("installAppDialog").showModal();
 }
 
 document.querySelectorAll("#addToolButton, #emptyAddButton").forEach((button) => {
@@ -3629,6 +3638,9 @@ navigator.serviceWorker?.addEventListener("message", (event) => {
 });
 elements.logoutButton.addEventListener("click", logout);
 elements.installButton.addEventListener("click", installApp);
+for (const id of ["closeInstallApp", "doneInstallApp"]) {
+  document.getElementById(id).addEventListener("click", () => document.getElementById("installAppDialog").close());
+}
 elements.enableNotificationsButton.addEventListener("click", enablePushNotifications);
 elements.openTvButton.addEventListener("click", () => {
   const suffix = state.user?.organizationSlug ? `?org=${encodeURIComponent(state.user.organizationSlug)}` : "";
@@ -3643,15 +3655,24 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && elements.toolModal.classList.contains("open")) closeToolModal();
 });
 
+const standaloneMode = window.matchMedia("(display-mode: standalone)");
+const isAppleMobile = /iphone|ipad|ipod/i.test(navigator.userAgent)
+  || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const updateInstallButton = () => {
+  elements.installButton.hidden = standaloneMode.matches || navigator.standalone === true || state.appInstalled === true;
+};
+standaloneMode.addEventListener("change", updateInstallButton);
+
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
   state.installPrompt = event;
-  elements.installButton.hidden = false;
+  updateInstallButton();
 });
 
 window.addEventListener("appinstalled", () => {
   state.installPrompt = null;
-  elements.installButton.hidden = true;
+  state.appInstalled = true;
+  updateInstallButton();
   showToast("Aplicativo instalado.");
 });
 
@@ -3659,9 +3680,6 @@ if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/service-worker.js"));
 }
 
-const isStandalone =
-  window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-const isAppleMobile = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
-if (!isStandalone && isAppleMobile) elements.installButton.hidden = false;
+updateInstallButton();
 
 loadApp();

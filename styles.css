@@ -2848,6 +2848,8 @@ select {
 .garage-calculator form { display: grid; gap: 10px; }
 .garage-calculator form :is(input, select) { min-height: 42px; font-size: 16px; }
 .garage-calculator output:not(:empty) { padding: 10px; border-radius: 10px; background: var(--garage-bg); color: var(--garage-blue); font-weight: 800; overflow-wrap: anywhere; }
+.install-app-dialog ol { margin: 0 0 16px; padding-left: 22px; color: var(--garage-muted); line-height: 1.5; }
+.install-app-dialog li + li { margin-top: 8px; }
 .garage-hero #openAutonomousService::before { content: "⊕"; margin-right: 8px; font-size: 20px; }
 .garage-hero #autonomousServiceForm { margin-top: 12px; }
 .garage-hero #autonomousServiceForm .service-card { color: var(--garage-text); }
