@@ -2691,7 +2691,7 @@ select {
 }
 
 /* Mecânico Autônomo */
-.garage-ui {
+:is(.garage-ui, .workshop-ui) {
   color-scheme: dark;
   --garage-bg: #0e131d;
   --garage-panel: #151d2b;
@@ -2711,7 +2711,7 @@ select {
   background: var(--garage-bg);
 }
 
-.garage-ui.garage-day {
+:is(.garage-ui, .workshop-ui).garage-day {
   color-scheme: light;
   --garage-bg: #edf2fa;
   --garage-panel: #fff;
@@ -2851,6 +2851,147 @@ select {
 .garage-hero #openAutonomousService::before { content: "⊕"; margin-right: 8px; font-size: 20px; }
 .garage-hero #autonomousServiceForm { margin-top: 12px; }
 .garage-hero #autonomousServiceForm .service-card { color: var(--garage-text); }
+.garage-ui #autonomousServiceForm .field input {
+  color: var(--garage-text);
+  background: var(--garage-bg);
+  border-color: var(--garage-line);
+  box-shadow: none;
+  font-size: 16px;
+}
+.garage-ui #autonomousServiceForm .field input:focus {
+  border-color: var(--garage-blue);
+  box-shadow: 0 0 0 2px var(--garage-blue);
+}
+.garage-ui #autonomousServiceForm .field input::placeholder {
+  color: var(--garage-muted);
+  opacity: 1;
+}
+.garage-ui #autonomousServiceForm .field input:-webkit-autofill {
+  -webkit-text-fill-color: var(--garage-text);
+  box-shadow: 0 0 0 100px var(--garage-bg) inset;
+}
+
+.garage-running-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px;
+  border: 1px solid var(--garage-line);
+  border-radius: 16px;
+  color: var(--garage-text);
+  background: var(--garage-bg);
+}
+.garage-running-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.garage-running-vehicle { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.garage-running-vehicle strong { font-size: 14px; }
+.garage-running-vehicle small { line-height: 1.4; }
+.garage-running-plate { flex: 0 0 auto; display: grid; min-width: 54px; overflow: hidden; border: 1px solid #a5bded; border-radius: 4px; background: #f5f8ff; color: #18233b; text-align: center; }
+.garage-running-plate span { padding: 1px 3px; background: #2357ce; color: #fff; font-size: 7px; font-weight: 800; letter-spacing: .06em; }
+.garage-running-plate strong { padding: 2px 4px; font-size: 11px; letter-spacing: .04em; }
+.garage-running-card > [data-autonomous-finish] { display: contents; }
+.garage-running-card > [data-autonomous-finish] > div,
+.garage-running-details { grid-column: 1 / -1; min-width: 0; }
+:is(.garage-ui, .workshop-ui) .garage-running-finish { min-height: 40px; padding-inline: 10px; border: 1px solid #278569; border-radius: 11px; background: #10695438; color: #61dfbc; }
+.garage-day .garage-running-finish { color: #09684f; background: #ccefe3; }
+.garage-running-details > summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; cursor: pointer; color: var(--garage-muted); font-size: 12px; }
+.garage-running-details > summary > span { color: var(--garage-blue); font-weight: 700; }
+.garage-running-details > summary > span::before { content: "▸"; margin-right: 5px; }
+.garage-running-details[open] > summary > span::before { content: "▾"; }
+.garage-ui .garage-running-card .service-item { margin-top: 8px; border-color: var(--garage-line); background: var(--garage-panel); color: var(--garage-text); }
+.garage-ui .garage-running-card .field :is(input, textarea):focus { background: var(--garage-bg); border-color: var(--garage-blue); }
+
+.workshop-ui {
+  --paper: var(--garage-bg);
+  --surface-strong: var(--garage-bg);
+  --surface: var(--garage-panel);
+  --blue-100: var(--garage-line);
+  --slate-300: var(--garage-line);
+  --danger: #ff9fa2;
+}
+.workshop-ui.garage-day { --danger: #a42331; }
+.workshop-ui .main-content { background: var(--garage-bg); }
+.workshop-ui .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  background: var(--garage-bg);
+  color: var(--garage-text);
+  border-color: var(--garage-line);
+}
+.workshop-ui .topbar-title .eyebrow { color: var(--garage-blue); }
+.workshop-ui #garageTheme { color: var(--garage-gold); }
+.workshop-ui #garageTheme svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.workshop-ui .sidebar { background: #151e2d; border-right: 1px solid #2a3548; color: #eef4ff; }
+.workshop-ui .sidebar .nav-item { color: #e0e8f7; border-radius: 14px; }
+.workshop-ui .sidebar .nav-item.active { border-left: 4px solid #ffbd3f; background: #ffb94626; }
+.workshop-ui .sidebar .nav-icon { color: #ffca62; }
+.workshop-ui :is(.card, .terms-box, .stat-card, .sidebar-card) {
+  background: var(--garage-panel);
+  border: 1px solid var(--garage-line);
+  border-radius: 20px;
+  color: var(--garage-text);
+  box-shadow: none;
+}
+.workshop-ui .sidebar-card { background: #1b2638; color: #eef4ff; }
+.workshop-ui .card::before { display: none; }
+.workshop-ui :is(.service-item, .client-office-card, .team-row, .security-note, .attendance-row, .tool-card, .modal) {
+  background: var(--garage-panel);
+  border-color: var(--garage-line);
+  color: var(--garage-text);
+  box-shadow: none;
+}
+.workshop-ui .service-item { background: var(--garage-bg); }
+.workshop-ui .client-office-details span:not(.subscription-warning) {
+  background: var(--garage-bg);
+  color: var(--garage-muted);
+}
+.workshop-ui .service-item p.service-finish-warning { color: var(--danger); }
+.workshop-ui .field { color: var(--garage-muted); }
+.workshop-ui .field :is(input, select, textarea) {
+  background: var(--garage-bg);
+  border-color: var(--garage-line);
+  color: var(--garage-text);
+  box-shadow: none;
+}
+.workshop-ui .field :is(input, select, textarea):focus { border-color: var(--garage-blue); box-shadow: 0 0 0 2px var(--garage-blue); }
+.workshop-ui .field :is(input, textarea)::placeholder { color: var(--garage-muted); opacity: 1; }
+.workshop-ui .button-primary { background: linear-gradient(110deg, #347eef, #2357d7); color: #fff; }
+.workshop-ui :is(.button-secondary, .mobile-menu) { background: var(--garage-panel); border-color: var(--garage-line); color: var(--garage-blue); }
+.workshop-ui .topbar-actions .garage-icon-button { flex-shrink: 0; }
+.workshop-ui :is(.attendance-hero, .welcome-banner) {
+  border: 1px solid #3c68b4;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at 75% 0%, #2752a3 0, transparent 75%), linear-gradient(145deg, #203c7a, #151f42 90%);
+  color: #f7faff;
+  box-shadow: 0 12px 24px #102d664d;
+}
+.workshop-ui :is(.attendance-hero, .welcome-banner) :is(h2, .eyebrow) { color: #fff; }
+.workshop-ui :is(.attendance-hero, .welcome-banner) p { color: #cfdbf3; }
+.workshop-ui .attendance-mobile { max-width: 720px; }
+.workshop-ui :focus-visible { outline: 2px solid var(--garage-blue); outline-offset: 2px; }
+@media (max-width: 1023px) {
+  .workshop-ui.workshop-mechanic .main-content { padding-bottom: calc(77px + env(safe-area-inset-bottom)); }
+  .workshop-ui.workshop-mechanic.authenticated .garage-bottom-nav {
+    position: fixed;
+    z-index: 15;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: min(100%, 720px);
+    padding: 6px 6px calc(7px + env(safe-area-inset-bottom));
+    background: var(--garage-panel);
+    border: 1px solid var(--garage-line);
+    border-radius: 16px 16px 0 0;
+  }
+  .workshop-mechanic .garage-bottom-nav .garage-new[hidden] { display: none; }
+  .workshop-mechanic .garage-bottom-nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+}
+@media (max-width: 600px) {
+  .workshop-ui .field :is(input, select, textarea) { font-size: 16px; }
+}
 
 .garage-tools h3 { margin: 0 0 10px; color: var(--garage-muted); font-size: 13px; letter-spacing: .05em; text-transform: uppercase; }
 .garage-tools-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

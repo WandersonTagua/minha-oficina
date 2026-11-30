@@ -242,7 +242,7 @@ async function api(path, options = {}) {
 
 function showAuth() {
   state.user = null;
-  document.body.classList.remove("garage-ui", "garage-day");
+  document.body.classList.remove("garage-ui", "garage-day", "workshop-ui", "workshop-mechanic");
   state.tools = [];
   state.mechanicTools = [];
   state.services = { availableMechanics: [], active: [], mine: [], history: [], all: [] };
@@ -550,16 +550,17 @@ function showAuthenticated(user) {
   elements.accountName.textContent = user.name;
   elements.accountEmail.textContent = user.email;
   elements.accountAvatar.textContent = user.name?.charAt(0).toLocaleUpperCase("pt-BR") || "M";
-  if (user.role === "autonomous") {
-    document.body.classList.add("garage-ui");
-    let dayMode = false;
-    try {
-      dayMode = localStorage.getItem("minha-oficina-garage-theme") === "day";
-    } catch {}
-    setGarageTheme(dayMode);
-    setupRoleUi();
-    showSection("mechanicalTom");
-  }
+  document.body.classList.toggle("garage-ui", user.role === "autonomous");
+  document.body.classList.toggle("workshop-ui", user.role !== "autonomous");
+  document.body.classList.toggle("workshop-mechanic", user.role === "employee");
+  let dayMode = false;
+  try {
+    dayMode = localStorage.getItem("minha-oficina-garage-theme") === "day";
+  } catch {}
+  setGarageTheme(dayMode);
+  setupRoleUi();
+  const startingSection = { autonomous: "mechanicalTom", employee: "attendance", owner: "team" };
+  showSection(startingSection[user.role] || "home");
   document.body.classList.remove("auth-pending");
   document.body.classList.add("authenticated");
   renderOrganizationBrand();
@@ -755,7 +756,6 @@ async function refreshRoleData() {
     startServicesPolling();
     return;
   }
-  setupRoleUi();
   if (state.user.role === "employee") {
     const [{ tools }, attendance, services] = await Promise.all([
       api("/api/tools"),
@@ -1096,9 +1096,12 @@ function renderPlaylist() {
 
 function setupRoleUi() {
   const role = state.user?.role || "employee";
-  for (const id of ["garageClose", "garageTheme", "garageBottomNav", "garageBackdrop"]) {
+  for (const id of ["garageClose", "garageBackdrop"]) {
     document.getElementById(id).hidden = role !== "autonomous";
   }
+  document.getElementById("garageTheme").hidden = !state.user;
+  document.getElementById("garageBottomNav").hidden = !["autonomous", "employee"].includes(role);
+  document.getElementById("garageNewService").hidden = role !== "autonomous";
   if (role !== "owner") state.teamMode = "list";
   document.querySelectorAll("[data-section]").forEach((button) => {
     const section = button.dataset.section;
@@ -1889,8 +1892,7 @@ function createRunningServiceCard(service) {
   if (autonomous) {
     if (service.platePhoto) card.append(createServicePhotoToggle(service.platePhoto, "Ver foto da placa"));
     card.append(createWhatsAppShare(service));
-    card.append(createAutonomousFinishForm(service));
-    return card;
+    return createCompactRunningService(service, card, createAutonomousFinishForm(service));
   }
   const finishForm = createElement("form", "service-response-form");
   finishForm.innerHTML = `
@@ -1917,7 +1919,40 @@ function createRunningServiceCard(service) {
   approvalPauseButton.addEventListener("click", () => pauseServiceForApproval(service.id));
   finishForm.querySelector(".service-actions").append(approvalPauseButton);
   card.append(finishForm);
-  return card;
+  return createCompactRunningService(service, card);
+}
+
+function createCompactRunningService(service, card, finishPanel) {
+  const compact = createElement("article", "garage-running-card");
+  const heading = createElement("div", "garage-running-heading");
+  if (service.plate) {
+    const plate = createElement("span", "garage-running-plate");
+    plate.append(createElement("span", "", "BRASIL"), createElement("strong", "", service.plate));
+    heading.append(plate);
+  }
+  const main = createElement("div", "garage-running-vehicle");
+  const vehicle = [service.vehicle?.brand, service.vehicle?.model, service.vehicle?.year].filter(Boolean).join(" ");
+  const mileage = service.mileage ? `${service.mileage} km` : "";
+  main.append(createElement("strong", "", vehicle || service.title));
+  const subtitle = [service.acceptance?.vehicleOwnerName, service.vehicle?.color, mileage].filter(Boolean).join(" · ");
+  if (subtitle) main.append(createElement("small", "service-meta", subtitle));
+  heading.append(main);
+  const started = service.timeLog?.startedAt || service.acceptedAt || service.createdAt;
+  const details = createElement("details", "garage-running-details");
+  const summary = createElement("summary", "");
+  summary.append(createElement("span", "", "Detalhes da ordem"));
+  if (started) summary.append(createElement("time", "", `Desde ${formatDateTime(started)}`));
+  details.append(summary, card);
+  if (!finishPanel) {
+    finishPanel = createElement("button", "button button-primary garage-running-finish", "Concluir");
+    finishPanel.type = "button";
+    finishPanel.addEventListener("click", () => {
+      details.open = true;
+      card.querySelector('[name="chargedAmount"]').focus();
+    });
+  }
+  compact.append(heading, finishPanel, details);
+  return compact;
 }
 
 function normalizeServiceDescription(value) {
@@ -1948,7 +1983,7 @@ function findPastServiceItems(query) {
 function createAutonomousFinishForm(service) {
   const wrapper = document.createElement("div");
   wrapper.dataset.autonomousFinish = "";
-  const open = createElement("button", "button button-primary", "Encerrar serviço");
+  const open = createElement("button", "button button-primary garage-running-finish", "Concluir");
   open.type = "button";
   const panel = document.createElement("div");
   panel.id = `finish-${service.id}`;
@@ -2046,7 +2081,7 @@ function createAutonomousFinishForm(service) {
   open.addEventListener("click", () => {
     panel.hidden = !panel.hidden;
     open.setAttribute("aria-expanded", String(!panel.hidden));
-    open.textContent = panel.hidden ? "Encerrar serviço" : "Ocultar encerramento";
+    open.textContent = panel.hidden ? "Concluir" : "Voltar";
     if (!panel.hidden) form.querySelector('[name="description"]').focus();
   });
   panel.append(form);
@@ -2129,6 +2164,8 @@ function renderEmployeeServices({ replaceServiceId, preserveFinishForm = false }
     }
     if (current && service.id !== replaceServiceId && serviceCardSnapshots.get(current) === snapshot) continue;
     const card = service.status === "pending" ? createPendingServiceCard(service) : createRunningServiceCard(service);
+    const details = card.querySelector(".garage-running-details");
+    if (details) details.open = Boolean(current?.querySelector(".garage-running-details[open]"));
     if (preserveFinishForm && service.id === replaceServiceId) {
       const draft = current?.querySelector("[data-autonomous-finish]");
       if (draft) card.querySelector("[data-autonomous-finish]")?.replaceWith(draft);
@@ -2231,6 +2268,11 @@ function setGarageSalesFilter(open) {
   document.getElementById("garageSalesFilter").setAttribute("aria-expanded", String(open));
 }
 
+function currentSalesPeriod(now = new Date()) {
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(now);
+  return { from: `${today.slice(0, 7)}-01`, to: today };
+}
+
 async function searchAutonomousSales(event) {
   event.preventDefault();
   const user = state.user;
@@ -2255,7 +2297,9 @@ async function searchAutonomousSales(event) {
       const totals = createElement("div", "garage-sales-metrics");
       const [year, month] = from.split("-");
       const monthEnd = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
-      const isMonth = from.endsWith("-01") && to === `${year}-${month}-${monthEnd}`;
+      const currentMonth = currentSalesPeriod();
+      const isMonth = from.endsWith("-01") && (to === `${year}-${month}-${monthEnd}`
+        || (from === currentMonth.from && to === currentMonth.to));
       const revenue = createElement("div", "garage-sales-metric garage-sales-revenue");
       revenue.append(
         createElement("span", "", isMonth ? "Faturamento do mês" : "Faturamento no período"),
@@ -2815,15 +2859,15 @@ function showSection(sectionName) {
   elements.teamSection.classList.toggle("active", sectionName === "team");
   elements.attendanceSection.classList.toggle("active", sectionName === "attendance");
   elements.serviceHistorySection.classList.toggle("active", sectionName === "serviceHistory");
-  document.querySelector("#autonomousSalesSection").classList.toggle("active", sectionName === "autonomousSales");
-  if (sectionName === "autonomousSales" && state.user?.role === "autonomous") {
+  const salesSection = document.querySelector("#autonomousSalesSection");
+  const openingSales = sectionName === "autonomousSales" && !salesSection.classList.contains("active");
+  salesSection.classList.toggle("active", sectionName === "autonomousSales");
+  if (openingSales && ["autonomous", "employee"].includes(state.user?.role)) {
     const form = document.getElementById("autonomousSalesForm");
-    if (!form.elements.from.value && !form.elements.to.value) {
-      const [year, month] = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date()).split("-");
-      form.elements.from.value = `${year}-${month}-01`;
-      form.elements.to.value = `${year}-${month}-${new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()}`;
-      form.requestSubmit();
-    }
+    const { from, to } = currentSalesPeriod();
+    form.elements.from.value = from;
+    form.elements.to.value = to;
+    form.requestSubmit();
   }
   document.querySelector("#mechanicalTomSection").classList.toggle("active", sectionName === "mechanicalTom");
   if (sectionName === "mechanicalTom") {
@@ -2835,7 +2879,7 @@ function showSection(sectionName) {
   elements.securitySection.classList.toggle("active", sectionName === "security");
   elements.pageTitle.textContent = titles[sectionName] || "Inventário";
   document.querySelectorAll("[data-garage-section]").forEach((button) => {
-    if (button.dataset.garageSection === sectionName) button.setAttribute("aria-current", "page");
+    if (garageNavigationSection(button) === sectionName) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
   document.querySelectorAll(".nav-item").forEach((button) => {
@@ -3480,8 +3524,12 @@ document.getElementById("garageTheme").addEventListener("click", () => {
   } catch {}
 });
 
+function garageNavigationSection(button) {
+  return state.user?.role === "employee" && button.dataset.garageSection === "mechanicalTom" ? "attendance" : button.dataset.garageSection;
+}
+
 document.querySelectorAll("[data-garage-section]").forEach((button) => {
-  button.addEventListener("click", () => showSection(button.dataset.garageSection));
+  button.addEventListener("click", () => showSection(garageNavigationSection(button)));
 });
 
 function focusGaragePlate() {
