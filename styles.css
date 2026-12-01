@@ -933,6 +933,15 @@ select {
   margin-top: 14px;
 }
 
+.service-response-form .service-submit-status {
+  margin: 0;
+  color: var(--garage-text, var(--slate-900));
+  font-size: 14px;
+}
+.service-response-form .service-submit-status.is-error { color: var(--danger); }
+.garage-hero .service-response-form .service-submit-status { color: #e2ebfa; }
+.garage-hero .service-response-form .service-submit-status.is-error { color: #ffd0d3; }
+
 .service-update-form {
   display: grid;
   gap: 12px;

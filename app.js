@@ -1948,7 +1948,17 @@ function createPendingServiceCard(service) {
       <button class="button button-primary" type="submit">${service ? "Aceitar serviço" : "Salvar e iniciar serviço"}</button>
       ${service ? '<button class="button button-secondary" type="button" data-reject-service>Rejeitar</button>' : ""}
     </div>
+    <p class="service-submit-status" data-service-submit-status role="status" hidden></p>
   `;
+  const submitStatus = form.querySelector("[data-service-submit-status]");
+  form.addEventListener("invalid", (event) => {
+    const label = event.target.closest(".field")?.querySelector("span");
+    if (event.target === form.querySelector(":invalid")) {
+      submitStatus.hidden = false;
+      submitStatus.classList.add("is-error");
+      submitStatus.textContent = `Confira o campo ${label?.textContent || "obrigatório"}.`;
+    }
+  }, true);
   form.addEventListener("submit", (event) => acceptService(event, service?.id));
   form.querySelector("[data-lookup-vehicle]").addEventListener("click", () => lookupVehicleForForm(form));
   form.elements.plate.addEventListener("input", () => {
@@ -3312,19 +3322,34 @@ async function acceptService(event, serviceId) {
   event.preventDefault();
   const form = event.currentTarget;
   if (form.dataset.submitting === "true") return;
+  const submitStatus = form.querySelector("[data-service-submit-status]");
+  const setStatus = (message, error = false) => {
+    submitStatus.hidden = false;
+    submitStatus.classList.toggle("is-error", error);
+    submitStatus.textContent = message;
+  };
   const file = form.elements.dashboardPhoto.files[0];
   if (!file) {
-    showToast("Envie a foto do painel em funcionamento.");
+    setStatus("Envie a foto do painel em funcionamento.", true);
     return;
   }
+  const preparePhoto = async (photo, label) => {
+    try {
+      return await compressImage(photo);
+    } catch {
+      throw new Error(`Não consegui abrir a foto ${label}. Selecione outra imagem e tente novamente.`);
+    }
+  };
+  setStatus("Preparando as fotos…");
   form.dataset.submitting = "true";
   form.querySelectorAll("button").forEach((button) => (button.disabled = true));
   try {
     const plateFile = form.elements.platePhoto?.files[0];
     const [dashboardPhoto, platePhoto] = await Promise.all([
-      compressImage(file),
-      plateFile ? compressImage(plateFile) : "",
+      preparePhoto(file, "do painel"),
+      plateFile ? preparePhoto(plateFile, "da placa") : "",
     ]);
+    setStatus("Salvando o serviço…");
     const services = await api(serviceId ? `/api/services/${serviceId}/accept` : "/api/services/start", {
       method: "POST",
       body: JSON.stringify({
@@ -3356,7 +3381,7 @@ async function acceptService(event, serviceId) {
   } catch (error) {
     form.dataset.submitting = "";
     form.querySelectorAll("button").forEach((button) => (button.disabled = false));
-    showToast(error.message);
+    setStatus(error.message || "Não foi possível salvar o serviço. Tente novamente.", true);
   }
 }
 
