@@ -242,6 +242,9 @@ async function api(path, options = {}) {
 
 function showAuth() {
   state.user = null;
+  autonomousAccounts = [];
+  document.getElementById("autonomousUsersList").replaceChildren();
+  document.getElementById("autonomousUsersStatus").textContent = "";
   document.body.classList.remove("garage-ui", "garage-day", "workshop-ui", "workshop-mechanic");
   state.tools = [];
   state.mechanicTools = [];
@@ -469,6 +472,76 @@ sponsorToggle.addEventListener("click", async () => {
   }
 });
 
+let autonomousAccounts = [];
+let autonomousAccountsBusy = false;
+
+function renderAutonomousAccounts() {
+  if (state.user?.role !== "owner") return;
+  const list = document.getElementById("autonomousUsersList");
+  const status = document.getElementById("autonomousUsersStatus");
+  const normalize = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const search = normalize(document.getElementById("autonomousUserSearch").value.trim());
+  const plan = document.getElementById("autonomousUserPlanFilter").value;
+  const visible = autonomousAccounts.filter((account) => (!plan || account.plan === plan)
+    && normalize(`${account.name} ${account.email}`).includes(search));
+  status.textContent = `${visible.length} de ${autonomousAccounts.length} contas`;
+  list.replaceChildren();
+  if (!visible.length) list.append(createElement("p", "tool-card-subtitle", "Nenhuma conta encontrada."));
+  for (const account of visible) {
+    const card = createElement("article", "client-office-card");
+    const summary = createElement("div", "client-office-details");
+    summary.append(
+      createElement("span", "", account.plan === "premium" ? "Premium" : "Free"),
+      createElement("span", "", account.active ? "Acesso ativo" : "Acesso bloqueado"),
+      createElement("span", "", account.emailVerified ? "E-mail confirmado" : "E-mail não confirmado"),
+    );
+    const actions = createElement("div", "service-actions");
+    for (const [label, changes] of [
+      [account.plan === "premium" ? "Mudar para Free" : "Mudar para Premium", { plan: account.plan === "premium" ? "free" : "premium" }],
+      [account.active ? "Bloquear" : "Reativar", { active: !account.active }],
+    ]) {
+      const button = createElement("button", "button button-secondary", label);
+      button.type = "button";
+      button.disabled = autonomousAccountsBusy;
+      button.setAttribute("aria-label", `${label}: ${account.name} (${account.email})`);
+      button.addEventListener("click", () => refreshAutonomousAccounts(account.id, changes));
+      actions.append(button);
+    }
+    const identity = document.createElement("div");
+    identity.append(createElement("strong", "", account.name), createElement("div", "service-meta", account.email));
+    card.append(identity, summary, actions);
+    list.append(card);
+  }
+}
+
+async function refreshAutonomousAccounts(accountId, changes) {
+  const owner = state.user;
+  if (owner?.role !== "owner" || autonomousAccountsBusy) return;
+  autonomousAccountsBusy = true;
+  const status = document.getElementById("autonomousUsersStatus");
+  if (changes) {
+    document.querySelectorAll("#autonomousUsersList button").forEach((button) => { button.disabled = true; });
+  }
+  status.textContent = changes ? "Salvando…" : "Carregando contas…";
+  try {
+    const route = "/api/mechanical-tom/users";
+    const { users } = await (changes
+      ? api(`${route}/${encodeURIComponent(accountId)}`, { method: "PATCH", body: JSON.stringify(changes) })
+      : api(route, { cache: "no-store" }));
+    if (state.user !== owner) return;
+    autonomousAccounts = users.sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+    if (changes) showToast("Conta atualizada.");
+  } catch (error) {
+    if (state.user === owner) showToast(error.message);
+  } finally {
+    autonomousAccountsBusy = false;
+    if (state.user === owner) renderAutonomousAccounts();
+  }
+}
+
+document.getElementById("autonomousUserSearch").addEventListener("input", renderAutonomousAccounts);
+document.getElementById("autonomousUserPlanFilter").addEventListener("change", renderAutonomousAccounts);
+
 async function refreshAutonomousApplications(applicationId, action) {
   const owner = state.user;
   const list = document.querySelector("#autonomousApplicationsList");
@@ -496,7 +569,10 @@ async function refreshAutonomousApplications(applicationId, action) {
       card.append(buttons);
       list.append(card);
     }
-    if (action) showToast(action === "approve" ? "Acesso liberado." : "Solicitação rejeitada.");
+    if (action) {
+      showToast(action === "approve" ? "Acesso liberado." : "Solicitação rejeitada.");
+      if (action === "approve") refreshAutonomousAccounts();
+    }
   } catch (error) {
     showToast(error.message);
   }
@@ -1138,6 +1214,7 @@ function setupRoleUi() {
     if (role !== "owner" && button.dataset.teamMode === "create") button.hidden = true;
   });
   document.querySelector("#autonomousApplicationsPanel").hidden = role !== "owner";
+  document.getElementById("autonomousUsersPanel").hidden = role !== "owner";
   document.querySelector("#autonomousSponsorAdmin").hidden = role !== "owner";
   sponsorBanner.hidden = true;
   document.querySelector("#autonomousServicesPanel").hidden = role !== "autonomous";
@@ -2890,7 +2967,10 @@ function showSection(sectionName) {
   }
   document.querySelector("#mechanicalTomSection").classList.toggle("active", sectionName === "mechanicalTom");
   if (sectionName === "mechanicalTom") {
-    if (state.user?.role === "owner") refreshAutonomousApplications();
+    if (state.user?.role === "owner") {
+      refreshAutonomousAccounts();
+      refreshAutonomousApplications();
+    }
     if (["owner", "autonomous"].includes(state.user?.role)) renderAutonomousSponsor();
   } else {
     sponsorBanner.querySelector("video")?.pause();

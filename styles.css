@@ -2948,6 +2948,10 @@ select {
   background: var(--garage-bg);
   color: var(--garage-muted);
 }
+#autonomousUsersList .client-office-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .workshop-ui .service-item p.service-finish-warning { color: var(--danger); }
 .workshop-ui .field { color: var(--garage-muted); }
 .workshop-ui .field :is(input, select, textarea) {

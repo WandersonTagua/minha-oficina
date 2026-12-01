@@ -2051,6 +2051,49 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  const autonomousMember = pathname.match(/^\/api\/mechanical-tom\/users\/([^/]+)$/);
+  if ((request.method === "GET" && pathname === "/api/mechanical-tom/users")
+    || (request.method === "PATCH" && autonomousMember)) {
+    if (context.user.role !== "owner") {
+      sendJson(response, 403, { error: "Acesso restrito ao dono do aplicativo." });
+      return;
+    }
+    response.setHeader("Cache-Control", "no-store");
+    const users = context.store.users.filter((user) => user.role === "autonomous");
+    const account = autonomousMember && users.find((user) => user.id === autonomousMember[1]);
+    if (autonomousMember) {
+      if (!account) {
+        sendJson(response, 404, { error: "Conta autônoma não encontrada." });
+        return;
+      }
+      const { plan, active } = await readJsonBody(request);
+      const changingPlan = ["free", "premium"].includes(plan) && active === undefined;
+      const changingAccess = typeof active === "boolean" && plan === undefined;
+      if (!changingPlan && !changingAccess) {
+        sendJson(response, 400, { error: "Informe um plano ou status de acesso válido." });
+        return;
+      }
+      if (changingPlan) account.autonomousPlan = plan;
+      if (changingAccess) {
+        account.active = active;
+        if (!active) delete account.accountEmailAction;
+      }
+      recordAudit(context.store, context.user, changingPlan ? "autonomous.plan_changed" : "autonomous.access_changed",
+        { targetId: account.id, ...(changingPlan ? { plan } : { active }) });
+      await writeStore(context.store);
+      if (active === false) invalidateUserSessions(account.id);
+    }
+    sendJson(response, 200, { users: users.map((user) => ({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      plan: user.autonomousPlan === "premium" ? "premium" : "free",
+      active: user.active !== false,
+      emailVerified: user.emailVerifiedAddress === user.email,
+    })) });
+    return;
+  }
+
   const applicationAction = pathname.match(/^\/api\/mechanical-tom\/applications\/([^/]+)\/(approve|reject)$/);
   if ((request.method === "GET" && pathname === "/api/mechanical-tom/applications")
     || (request.method === "POST" && applicationAction)) {

@@ -460,8 +460,24 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal((await request(baseUrl, "/api/auth/login", {
       method: "POST", body: { email: legacyEmail, password: "senha-errada" },
     })).response.status, 401);
-    assert.equal((await login(baseUrl, legacyEmail, password)).body.user.autonomousPlan, "free");
+    const legacy = await login(baseUrl, legacyEmail, password);
+    assert.equal(legacy.body.user.autonomousPlan, "free");
     assert.deepEqual((await request(baseUrl, route, { cookie: ownerCookie })).body.applications, []);
+    const adminRoute = "/api/mechanical-tom/users";
+    const readAccounts = (cookie) => request(baseUrl, adminRoute, { cookie });
+    const editAccount = (id, changes, cookie = ownerCookie) => request(baseUrl, `${adminRoute}/${id}`, {
+      method: "PATCH", cookie, body: changes,
+    });
+    assert.equal((await readAccounts(managerCookie)).response.status, 403);
+    assert.equal((await readAccounts(first.cookie)).response.status, 403);
+    assert.deepEqual((await readAccounts(ownerCookie)).body.users.map(({ email }) => email), [...emails, legacyEmail]);
+    assert.equal((await editAccount(legacy.body.user.id, { plan: "premium" }, managerCookie)).response.status, 403);
+    assert.equal((await editAccount(legacy.body.user.id, { plan: "invalid" })).response.status, 400);
+    assert.equal((await editAccount(legacy.body.user.id, { active: false })).body.users.at(-1).active, false);
+    assert.equal((await request(baseUrl, "/api/auth/me", { cookie: legacy.cookie })).response.status, 401);
+    assert.equal((await request(baseUrl, "/api/auth/login", { method: "POST", body: { email: legacyEmail, password } })).response.status, 403);
+    assert.equal((await editAccount(legacy.body.user.id, { active: true })).body.users.at(-1).active, true);
+    await login(baseUrl, legacyEmail, password);
     assert.equal(first.body.user.role, "autonomous");
     assert.equal(first.body.user.organizationId, "");
     const sponsorRoute = "/api/mechanical-tom/sponsor";
@@ -482,6 +498,12 @@ test("fluxos críticos da oficina", async (context) => {
     const servedMedia = await fetch(`${baseUrl}${sponsor.url}`);
     assert.equal(servedMedia.headers.get("content-type"), "image/png");
     assert.deepEqual(Buffer.from(await servedMedia.arrayBuffer()), image);
+    assert.deepEqual((await readSponsor(first.cookie)).body.sponsor, sponsor);
+    const promoted = await editAccount(first.body.user.id, { plan: "premium" });
+    assert.equal(promoted.body.users.find((user) => user.id === first.body.user.id).plan, "premium");
+    assert.equal((await readSponsor(first.cookie)).body.sponsor, null);
+    assert.equal((await request(baseUrl, "/api/auth/me", { cookie: first.cookie })).body.user.autonomousPlan, "premium");
+    assert.equal((await editAccount(first.body.user.id, { plan: "free" })).response.status, 200);
     assert.deepEqual((await readSponsor(first.cookie)).body.sponsor, sponsor);
     const setSponsorVisibility = (visible) => request(baseUrl, sponsorRoute, {
       method: "PATCH", cookie: ownerCookie, body: { visible },
