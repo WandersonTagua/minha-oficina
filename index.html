@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=77" />
+    <link rel="stylesheet" href="/styles.css?v=78" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -993,6 +993,10 @@
       </nav>
     </div>
 
+    <dialog id="serviceHistoryEditor" class="garage-calculator service-history-editor" aria-labelledby="serviceHistoryEditorTitle">
+      <header><h2 id="serviceHistoryEditorTitle">Editar serviço</h2><button type="button" data-close-history-editor aria-label="Fechar edição">×</button></header>
+      <div data-history-editor-body></div>
+    </dialog>
     <dialog id="accountEmailDialog" class="account-email-dialog" aria-labelledby="accountEmailTitle">
       <header><h2 id="accountEmailTitle"></h2><button id="closeAccountEmail" type="button" aria-label="Fechar">×</button></header>
       <form id="accountEmailForm">
@@ -1123,6 +1127,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=76"></script>
+    <script src="/app.js?v=78"></script>
   </body>
 </html>

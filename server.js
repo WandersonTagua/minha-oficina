@@ -636,6 +636,9 @@ async function lookupSharedVehicle(plate, store) {
 async function saveVehicleLookupForScope(plate, apiVehicle, scope) {
   for (let attempt = 0; ; attempt += 1) {
     const store = await readStore();
+    if (scope && !store.users.some((user) => user.id === scope && user.active !== false)) {
+      return withLookupVehicleModel(apiVehicle);
+    }
     const existing = findVehicle(store, plate, scope);
     if (existing && (!apiVehicle.technicalDetails || existing.technicalDetails)) return withLookupVehicleModel(existing);
     const vehicle = upsertVehicle(store, plate, withLookupVehicleModel(apiVehicle), scope);
@@ -1248,7 +1251,7 @@ function publicService(service, includeChargedAmount = false) {
     plate: service.plate || "",
     mileage: service.mileage || "",
     dashboardPhoto: acceptance.dashboardPhoto || service.dashboardPhoto || "",
-    ...(service.autonomous ? { platePhoto: service.platePhoto || "" } : {}),
+    ...(service.autonomous ? { platePhoto: service.platePhoto || "", historyEditVersion: service.historyEditVersion || 0 } : {}),
     acceptance: {
       plate: acceptance.plate || service.plate || "",
       mileage: acceptance.mileage || service.mileage || "",
@@ -1347,6 +1350,25 @@ function parseChargedAmount(value) {
   const text = String(value).trim();
   const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(text);
   return match ? Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0")) : null;
+}
+
+function parseAutonomousServiceItems(items) {
+  if (!Array.isArray(items) || !items.length) {
+    return { error: "Adicione pelo menos um serviço realizado e informe o valor." };
+  }
+  const serviceItems = [];
+  let chargedAmountCents = 0;
+  for (const item of items) {
+    const description = typeof item?.description === "string" ? sanitizeText(item.description, 140) : "";
+    const amountCents = parseChargedAmount(item?.amount);
+    if (!description || amountCents === null) {
+      return { error: "Preencha a descrição e um valor válido para cada serviço." };
+    }
+    chargedAmountCents += amountCents;
+    serviceItems.push({ description, amountCents });
+  }
+  if (!Number.isSafeInteger(chargedAmountCents)) return { error: "O valor total excede o limite permitido." };
+  return { serviceItems, chargedAmountCents, title: serviceItems[0].description };
 }
 
 function publicTeamUser(user, store) {
@@ -2003,7 +2025,7 @@ async function handleApi(request, response, pathname) {
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
     && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services"
     && pathname !== "/api/mechanical-tom/sponsor"
-    && !/^\/api\/services\/(?:start|sales|[^/]+\/(?:update|finish))$/.test(pathname)) {
+    && !/^\/api\/services\/(?:start|sales|[^/]+\/(?:update|finish|history))$/.test(pathname)) {
     sendJson(response, 403, { error: "Função indisponível para mecânicos autônomos." });
     return;
   }
@@ -2076,36 +2098,53 @@ async function handleApi(request, response, pathname) {
 
   const autonomousMember = pathname.match(/^\/api\/mechanical-tom\/users\/([^/]+)$/);
   if ((request.method === "GET" && pathname === "/api/mechanical-tom/users")
-    || (request.method === "PATCH" && autonomousMember)) {
+    || (["PATCH", "DELETE"].includes(request.method) && autonomousMember)) {
     if (context.user.role !== "owner") {
       sendJson(response, 403, { error: "Acesso restrito ao dono do aplicativo." });
       return;
     }
     response.setHeader("Cache-Control", "no-store");
-    const users = context.store.users.filter((user) => user.role === "autonomous");
-    const account = autonomousMember && users.find((user) => user.id === autonomousMember[1]);
+    const body = autonomousMember ? await readJsonBody(request) : null;
+    const store = autonomousMember ? await readStore({ strict: true }) : context.store;
     if (autonomousMember) {
+      const account = store.users.find((user) => user.role === "autonomous" && user.id === autonomousMember[1]);
       if (!account) {
         sendJson(response, 404, { error: "Conta autônoma não encontrada." });
         return;
       }
-      const { plan, active } = await readJsonBody(request);
-      const changingPlan = ["free", "premium"].includes(plan) && active === undefined;
-      const changingAccess = typeof active === "boolean" && plan === undefined;
-      if (!changingPlan && !changingAccess) {
-        sendJson(response, 400, { error: "Informe um plano ou status de acesso válido." });
-        return;
+      if (request.method === "DELETE") {
+        if (typeof body?.confirmation !== "string" || body.confirmation.trim() !== account.email) {
+          sendJson(response, 400, { error: "Digite exatamente o e-mail da conta para confirmar a exclusão." });
+          return;
+        }
+        store.users = store.users.filter((user) => user.id !== account.id);
+        store.services = store.services.filter((service) => !(service.autonomous && service.mechanicId === account.id));
+        store.vehicles = store.vehicles.filter((vehicle) => vehicle.scope !== account.id);
+        store.autonomousApplications = (store.autonomousApplications || []).filter((application) => application.email !== account.email);
+        store.push.subscriptions = store.push.subscriptions.filter((subscription) => subscription.userId !== account.id);
+        recordAudit(store, context.user, "autonomous.deleted", { targetId: account.id });
+        await writeStore(store);
+        invalidateUserSessions(account.id);
+      } else {
+        const { plan, active } = body || {};
+        const changingPlan = ["free", "premium"].includes(plan) && active === undefined;
+        const changingAccess = typeof active === "boolean" && plan === undefined;
+        if (!changingPlan && !changingAccess) {
+          sendJson(response, 400, { error: "Informe um plano ou status de acesso válido." });
+          return;
+        }
+        if (changingPlan) account.autonomousPlan = plan;
+        if (changingAccess) {
+          account.active = active;
+          if (!active) delete account.accountEmailAction;
+        }
+        recordAudit(store, context.user, changingPlan ? "autonomous.plan_changed" : "autonomous.access_changed",
+          { targetId: account.id, ...(changingPlan ? { plan } : { active }) });
+        await writeStore(store);
+        if (active === false) invalidateUserSessions(account.id);
       }
-      if (changingPlan) account.autonomousPlan = plan;
-      if (changingAccess) {
-        account.active = active;
-        if (!active) delete account.accountEmailAction;
-      }
-      recordAudit(context.store, context.user, changingPlan ? "autonomous.plan_changed" : "autonomous.access_changed",
-        { targetId: account.id, ...(changingPlan ? { plan } : { active }) });
-      await writeStore(context.store);
-      if (active === false) invalidateUserSessions(account.id);
     }
+    const users = store.users.filter((user) => user.role === "autonomous");
     sendJson(response, 200, { users: users.map((user) => ({
       id: user.id,
       name: user.name,
@@ -2854,6 +2893,10 @@ async function handleApi(request, response, pathname) {
     }
     const body = await readJsonBody(request);
     const store = await readStore();
+    if (!store.users.some((user) => user.id === context.user.id && user.active !== false)) {
+      sendJson(response, 401, { error: "Sua sessão não é mais válida." });
+      return;
+    }
     const requestId = sanitizeText(body.requestId, 80);
     if (requestId && store.services.some((service) => service.autonomous
       && service.mechanicId === context.user.id && service.startRequestId === requestId)) {
@@ -2948,13 +2991,46 @@ async function handleApi(request, response, pathname) {
   if (pathname.startsWith("/api/services/")) {
     const [, , , id, action] = pathname.split("/");
     const isFinish = request.method === "POST" && action === "finish";
-    const finishBody = isFinish ? await readJsonBody(request) : null;
-    if (isFinish) context.store = await readStore();
+    const isHistoryEdit = request.method === "PATCH" && action === "history";
+    const serviceBody = isFinish || isHistoryEdit ? await readJsonBody(request) : null;
+    if (isFinish || isHistoryEdit) context.store = await readStore();
     const service = (context.store.services || []).find((item) => item.id === id);
     if (!service || (service.autonomous
       ? context.user.role !== "autonomous" || service.mechanicId !== context.user.id
       : context.user.role === "autonomous" || service.organizationId !== context.user.organizationId)) {
       sendJson(response, 404, { error: "ServiÃ§o nÃ£o encontrado." });
+      return;
+    }
+
+    if (isHistoryEdit) {
+      if (!service.autonomous || service.status !== "finished") {
+        sendJson(response, 403, { error: "A edição está disponível para serviços autônomos finalizados." });
+        return;
+      }
+      const version = service.historyEditVersion || 0;
+      if (serviceBody?.historyEditVersion !== version) {
+        sendJson(response, 409, { error: "Este registro foi atualizado. Reabra o serviço para ver a versão mais recente." });
+        return;
+      }
+      const items = parseAutonomousServiceItems(serviceBody.serviceItems);
+      if (items.error) {
+        sendJson(response, 400, { error: items.error });
+        return;
+      }
+      const mileage = sanitizeText(serviceBody.mileage ?? service.mileage, 20);
+      if (mileage && !/^\d+$/.test(mileage)) {
+        sendJson(response, 400, { error: "Informe a quilometragem em números inteiros (ex.: 85420)." });
+        return;
+      }
+      Object.assign(service, items, { mileage, historyEditVersion: version + 1 });
+      service.acceptance ||= {};
+      service.acceptance.mileage = mileage;
+      if (typeof serviceBody.vehicleOwnerName === "string") {
+        service.acceptance.vehicleOwnerName = sanitizeText(serviceBody.vehicleOwnerName, 120);
+      }
+      if (typeof serviceBody.notes === "string") service.notes = sanitizeText(serviceBody.notes, 500);
+      await writeStore(context.store);
+      sendJson(response, 200, servicesPayload(context.store, context.user));
       return;
     }
 
@@ -3062,32 +3138,14 @@ async function handleApi(request, response, pathname) {
         return;
       }
       if (service.autonomous) {
-        const items = finishBody?.serviceItems;
-        if (!Array.isArray(items) || !items.length) {
-          sendJson(response, 400, { error: "Adicione pelo menos um serviço realizado e informe o valor." });
+        const items = parseAutonomousServiceItems(serviceBody?.serviceItems);
+        if (items.error) {
+          sendJson(response, 400, { error: items.error });
           return;
         }
-        const serviceItems = [];
-        let totalCents = 0;
-        for (const item of items) {
-          const description = typeof item?.description === "string" ? sanitizeText(item.description, 140) : "";
-          const amountCents = parseChargedAmount(item?.amount);
-          if (!description || amountCents === null) {
-            sendJson(response, 400, { error: "Preencha a descrição e um valor válido para cada serviço." });
-            return;
-          }
-          totalCents += amountCents;
-          serviceItems.push({ description, amountCents });
-        }
-        if (!Number.isSafeInteger(totalCents)) {
-          sendJson(response, 400, { error: "O valor total excede o limite permitido." });
-          return;
-        }
-        service.serviceItems = serviceItems;
-        service.chargedAmountCents = totalCents;
-        service.title = serviceItems[0].description;
+        Object.assign(service, items);
       } else {
-        const amount = String(finishBody?.chargedAmount ?? "").trim();
+        const amount = String(serviceBody?.chargedAmount ?? "").trim();
         const cents = parseChargedAmount(amount);
         if (amount && cents === null) {
           sendJson(response, 400, { error: "Informe um valor válido, como 150,00." });

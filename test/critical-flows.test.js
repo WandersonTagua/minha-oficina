@@ -608,5 +608,55 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal((await report("2026-09-10", "2026-09-11", managerCookie)).response.status, 403);
     assert.equal((await report("2026-09-31", "2026-10-01")).response.status, 400);
     assert.equal((await report("2026-09-11", "2026-09-10")).response.status, 400);
+
+    const revise = (id, cookie, changes) => request(baseUrl, `/api/services/${id}/history`, {
+      method: "PATCH", cookie, body: changes,
+    });
+    const changes = {
+      historyEditVersion: 0,
+      serviceItems: [{ description: "Troca de pastilhas revisada", amount: "180,00" }],
+      mileage: "12600", vehicleOwnerName: "Nome corrigido", notes: "Observação corrigida",
+    };
+    assert.equal((await revise(service.id, second.cookie, changes)).response.status, 404);
+    assert.equal((await revise(service.id, managerCookie, changes)).response.status, 404);
+    assert.equal((await revise(oldPlate.body.mine[0].id, second.cookie, changes)).response.status, 403);
+    assert.equal((await revise(service.id, first.cookie, { ...changes, serviceItems: [] })).response.status, 400);
+    assert.equal((await revise(service.id, first.cookie, { ...changes, mileage: "-5" })).response.status, 400);
+    const revised = await revise(service.id, first.cookie, changes);
+    assert.equal(revised.response.status, 200);
+    const updated = revised.body.history.find((item) => item.id === service.id);
+    assert.equal(updated.title, changes.serviceItems[0].description);
+    assert.equal(updated.chargedAmountCents, 18000);
+    assert.equal(updated.mileage, changes.mileage);
+    assert.equal(updated.acceptance.mileage, changes.mileage);
+    assert.equal(updated.acceptance.vehicleOwnerName, changes.vehicleOwnerName);
+    assert.equal(updated.notes, changes.notes);
+    assert.equal(updated.platePhoto, order.platePhoto);
+    assert.equal(updated.finishedAt, saved.finishedAt);
+    assert.equal(updated.status, "finished");
+    assert.equal(updated.historyEditVersion, 1);
+    assert.equal((await revise(service.id, first.cookie, changes)).response.status, 409);
+    assert.equal((await report("2026-09-10", "2026-09-10")).body.totalCents, 18000);
+
+    const removeAccount = (id, confirmation, cookie = ownerCookie) => request(baseUrl, `${adminRoute}/${id}`, {
+      method: "DELETE", cookie, body: { confirmation },
+    });
+    const firstId = first.body.user.id;
+    assert.equal((await removeAccount(firstId, emails[0], managerCookie)).response.status, 403);
+    assert.equal((await removeAccount(firstId, emails[0], first.cookie)).response.status, 403);
+    assert.equal((await removeAccount(firstId, emails[1])).response.status, 400);
+    assert.equal((await removeAccount(firstId, emails[0])).response.status, 200);
+    assert.equal((await request(baseUrl, "/api/auth/me", { cookie: first.cookie })).response.status, 401);
+    assert.equal((await readAccounts(ownerCookie)).body.users.some(({ id }) => id === firstId), false);
+    assert.equal((await request(baseUrl, "/api/services", { cookie: second.cookie })).body.mine[0].id, oldPlate.body.mine[0].id);
+    const afterDeletion = JSON.parse(fs.readFileSync(process.env.DATA_FILE, "utf8"));
+    assert.equal(afterDeletion.services.some((item) => item.mechanicId === firstId), false);
+    assert.equal(afterDeletion.vehicles.some((vehicle) => vehicle.scope === firstId), false);
+    assert.ok(afterDeletion.auditLog.some((entry) => entry.action === "autonomous.deleted" && entry.targetId === firstId));
+    assert.equal((await request(baseUrl, vehiclePath, { cookie: managerCookie })).body.vehicle.brand, "Fiat");
+    const reRegistered = await signup(emails[0]);
+    assert.equal(reRegistered.response.status, 201);
+    assert.notEqual(reRegistered.body.user.id, firstId);
+    assert.deepEqual((await request(baseUrl, "/api/services", { cookie: reRegistered.cookie })).body.history, []);
   });
 });
