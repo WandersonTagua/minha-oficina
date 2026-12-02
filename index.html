@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=75" />
+    <link rel="stylesheet" href="/styles.css?v=76" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -232,6 +232,10 @@
           <button class="nav-item" data-section="mechanicalTom" hidden>
             <span class="nav-icon">⚙</span>
             Mecânico Autônomo
+          </button>
+          <button class="nav-item" data-section="vehicleLookup" hidden>
+            <span class="nav-icon" aria-hidden="true">⌕</span>
+            Consulta Placa
           </button>
           <button class="nav-item" data-section="serviceHistory">
             <span class="nav-icon">▤</span>
@@ -915,6 +919,27 @@
           </div>
         </section>
 
+        <section class="page-section" id="vehicleLookupSection">
+          <div class="attendance-mobile garage-records">
+            <header class="garage-records-header">
+              <h2>Consulta Placa</h2>
+              <button class="garage-records-back" type="button" data-garage-section="mechanicalTom">← Voltar</button>
+            </header>
+            <form class="card garage-vehicle-lookup" id="garageVehicleLookupForm">
+              <div class="garage-vehicle-query">
+                <label class="field">
+                  Placa do veículo
+                  <input name="plate" type="text" placeholder="ABC-1234 ou ABC1D23" required
+                    autocapitalize="characters" autocomplete="off" spellcheck="false" />
+                </label>
+                <button class="button button-primary" type="submit" data-lookup-vehicle>Consultar placa</button>
+              </div>
+              <p data-vehicle-status role="status"></p>
+              <div data-vehicle-details hidden></div>
+            </form>
+          </div>
+        </section>
+
         <section class="page-section" id="serviceHistorySection">
           <div class="attendance-mobile garage-records">
             <header class="garage-records-header">
@@ -1098,6 +1123,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=75"></script>
+    <script src="/app.js?v=76"></script>
   </body>
 </html>

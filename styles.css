@@ -3251,6 +3251,55 @@ select {
   font-weight: 700;
   font-size: 12px;
 }
+.garage-ui .garage-vehicle-lookup {
+  padding: clamp(14px, 4vw, 24px);
+}
+.garage-vehicle-query {
+  display: grid;
+  gap: 12px;
+}
+.garage-vehicle-query input {
+  min-height: 44px;
+  text-transform: uppercase;
+}
+.garage-vehicle-query .button { min-height: 44px; }
+.garage-vehicle-lookup [data-vehicle-status] {
+  margin: 0;
+  color: var(--garage-muted);
+}
+.garage-vehicle-lookup [data-vehicle-status]:not(:empty) { margin-top: 12px; }
+.garage-vehicle-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.garage-vehicle-summary > div, .garage-vehicle-lookup details {
+  padding: 12px;
+  border: 1px solid var(--garage-line);
+  border-radius: 12px;
+  background: var(--garage-bg);
+  overflow-wrap: anywhere;
+}
+.garage-vehicle-summary dt {
+  color: var(--garage-muted);
+  font-size: 12px;
+}
+.garage-vehicle-summary dd {
+  margin: 4px 0 0;
+  font-weight: 700;
+}
+.garage-vehicle-lookup summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.garage-vehicle-lookup .vehicle-technical-list { line-height: 1.55; }
+@media (min-width: 640px) {
+  .garage-vehicle-query {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+}
 .garage-ui .garage-history-search { position: relative; margin-bottom: 14px; }
 .garage-ui .garage-history-search svg {
   position: absolute;

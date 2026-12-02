@@ -266,6 +266,9 @@ function showAuth() {
   setGarageSalesFilter(false);
   document.querySelector("#autonomousSalesResults").replaceChildren();
   resetAutonomousServiceForm();
+  garageVehicleLookupForm.reset();
+  garageVehicleLookupForm.querySelector("[data-lookup-vehicle]").disabled = false;
+  clearGarageVehicleLookup();
 }
 
 function findInviteTokenFromUrl() {
@@ -334,6 +337,7 @@ const sponsorRoute = "/api/mechanical-tom/sponsor";
 const sponsorForm = document.querySelector("#autonomousSponsorForm");
 const sponsorToggle = document.querySelector("#toggleAutonomousSponsor");
 const sponsorBanner = document.querySelector("#autonomousSponsorBanner");
+const garageVehicleLookupForm = document.getElementById("garageVehicleLookupForm");
 
 function createSponsorVideoControls(video, container) {
   const controls = createElement("div", "sponsor-video-controls");
@@ -1209,7 +1213,7 @@ function setupRoleUi() {
       (role === "owner" && ownerSections.includes(section)) ||
       (isOperationalRole(role) && managerSections.includes(section)) ||
       (role === "employee" && employeeSections.includes(section)) ||
-      (role === "autonomous" && ["mechanicalTom", "serviceHistory", "autonomousSales", "security"].includes(section));
+      (role === "autonomous" && ["mechanicalTom", "vehicleLookup", "serviceHistory", "autonomousSales", "security"].includes(section));
     button.hidden = !visible || (button.hasAttribute("data-owner-only") && role !== "owner");
     if (role !== "owner" && button.dataset.teamMode === "create") button.hidden = true;
   });
@@ -2956,6 +2960,7 @@ function showSection(sectionName) {
     serviceHistory: "Histórico",
     autonomousSales: "Serviços vendidos",
     mechanicalTom: "Mecânico Autônomo",
+    vehicleLookup: "Consulta Placa",
     security: "Segurança e dados",
   };
   elements.homeSection.classList.toggle("active", sectionName === "home");
@@ -2965,6 +2970,7 @@ function showSection(sectionName) {
   elements.teamSection.classList.toggle("active", sectionName === "team");
   elements.attendanceSection.classList.toggle("active", sectionName === "attendance");
   elements.serviceHistorySection.classList.toggle("active", sectionName === "serviceHistory");
+  document.getElementById("vehicleLookupSection").classList.toggle("active", sectionName === "vehicleLookup");
   const salesSection = document.querySelector("#autonomousSalesSection");
   const openingSales = sectionName === "autonomousSales" && !salesSection.classList.contains("active");
   salesSection.classList.toggle("active", sectionName === "autonomousSales");
@@ -3385,7 +3391,36 @@ async function acceptService(event, serviceId) {
   }
 }
 
+function clearGarageVehicleLookup() {
+  const details = garageVehicleLookupForm.querySelector("[data-vehicle-details]");
+  details.replaceChildren();
+  details.hidden = true;
+  garageVehicleLookupForm.querySelector("[data-vehicle-status]").textContent = "";
+}
+
+function renderGarageVehicleLookup(details, vehicle, homolog) {
+  const summary = createElement("dl", "garage-vehicle-summary");
+  for (const [label, value] of [
+    ["Placa", vehicle.plate], ["Marca", vehicle.brand], ["Modelo", vehicle.model],
+    ["Ano", vehicle.year], ["Cor", vehicle.color],
+  ]) {
+    if (!value) continue;
+    const field = createElement("div");
+    field.append(createElement("dt", "", label), createElement("dd", "", value));
+    summary.append(field);
+  }
+  details.replaceChildren(summary);
+  if (vehicle.technicalDetails) {
+    const ficha = createVehicleTechnicalDetails(vehicle.technicalDetails, homolog);
+    ficha.open = true;
+    details.append(ficha);
+  }
+  details.hidden = false;
+}
+
 async function lookupVehicleForForm(form) {
+  const user = state.user;
+  const standalone = form === garageVehicleLookupForm;
   const plate = normalizePlate(form.elements.plate.value);
   const status = form.querySelector("[data-vehicle-status]");
   if (!plate) {
@@ -3394,27 +3429,36 @@ async function lookupVehicleForForm(form) {
     return;
   }
   const button = form.querySelector("[data-lookup-vehicle]");
+  if (button.disabled) return;
   const details = form.querySelector("[data-vehicle-details]");
+  const isCurrentLookup = () => state.user === user && normalizePlate(form.elements.plate.value) === plate;
+  const manualFallback = standalone ? "" : " Preencha manualmente e continue o aceite.";
   button.disabled = true;
   details.replaceChildren();
   details.hidden = true;
   status.textContent = "Consultando placa...";
   try {
     const data = await api(`/api/vehicles/lookup?plate=${encodeURIComponent(plate)}`);
-    if (normalizePlate(form.elements.plate.value) !== plate) return;
+    if (!isCurrentLookup()) return;
     const vehicle = data.vehicle || {};
-    if (vehicle.technicalDetails) {
+    if (standalone && data.found) {
+      renderGarageVehicleLookup(details, vehicle, data.homolog);
+    } else if (vehicle.technicalDetails) {
       details.replaceChildren(createVehicleTechnicalDetails(vehicle.technicalDetails, data.homolog));
       details.hidden = false;
     }
     if (data.homolog) {
-      status.textContent = "Consulta de homologação. Os dados são fictícios. Preencha os dados reais manualmente.";
+      status.textContent = standalone
+        ? "Consulta de homologação. Os dados são fictícios."
+        : "Consulta de homologação. Os dados são fictícios. Preencha os dados reais manualmente.";
       return;
     }
-    for (const field of ["brand", "model", "year", "color"]) {
-      if (vehicle[field]) form.elements[`vehicle${field[0].toUpperCase()}${field.slice(1)}`].value = vehicle[field];
+    if (!standalone) {
+      for (const field of ["brand", "model", "year", "color"]) {
+        if (vehicle[field]) form.elements[`vehicle${field[0].toUpperCase()}${field.slice(1)}`].value = vehicle[field];
+      }
+      form.dataset.vehicleSource = data.source || "manual";
     }
-    form.dataset.vehicleSource = data.source || "manual";
     const failureMessages = {
       not_configured: "Consulta externa sem configuração.",
       invalid_plate: "Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).",
@@ -3426,14 +3470,21 @@ async function lookupVehicleForForm(form) {
         ? `A consulta foi recusada pelo provedor (HTTP ${data.upstreamStatus}). Confira a credencial e o acesso à consulta.`
         : `O provedor retornou um erro${data.upstreamStatus ? ` (HTTP ${data.upstreamStatus})` : ""}.`,
     };
-    status.textContent = data.found
-      ? `Dados carregados (${data.source === "local" ? "cadastro existente" : "consulta externa"}). Confira antes de aceitar.`
-      : `${failureMessages[data.lookupStatus] || "Consulta indisponível."} Preencha manualmente e continue o aceite.`;
+    const source = data.source === "local" ? "cadastro existente" : "consulta externa";
+    const failure = failureMessages[data.lookupStatus] || "Consulta indisponível.";
+    if (standalone && data.found && data.lookupStatus) {
+      status.textContent = `Dados do cadastro existente. ${failure}`;
+    } else {
+      status.textContent = data.found
+        ? `Dados carregados (${source}).${standalone ? "" : " Confira antes de aceitar."}`
+        : failure + manualFallback;
+    }
   } catch (error) {
-    status.textContent = "Consulta indisponível. Preencha manualmente e continue o aceite.";
+    if (!isCurrentLookup()) return;
+    status.textContent = "Consulta indisponível." + manualFallback;
     showToast(error.message);
   } finally {
-    button.disabled = false;
+    if (state.user === user) button.disabled = false;
   }
 }
 
@@ -3765,7 +3816,12 @@ function focusGaragePlate() {
 }
 
 document.getElementById("garageNewService").addEventListener("click", focusGaragePlate);
-document.getElementById("garagePlate").addEventListener("click", focusGaragePlate);
+document.getElementById("garagePlate").addEventListener("click", () => showSection("vehicleLookup"));
+garageVehicleLookupForm.elements.plate.addEventListener("input", clearGarageVehicleLookup);
+garageVehicleLookupForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  lookupVehicleForForm(garageVehicleLookupForm);
+});
 document.getElementById("garageOil").addEventListener("click", () => {
   showToast("Tabela de Óleo é um recurso Premium. Disponível em breve.");
 });

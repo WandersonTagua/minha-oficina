@@ -11,7 +11,8 @@ test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homo
   const calls = [];
   const technicalDetails = {
     marcaDetalhes: { nome: "Marca Exemplo" },
-    modeloDetalhes: { sintetico: "Modelo Exemplo" },
+    modeloDetalhes: { sintetico: true },
+    modelo: "Modelo Exemplo",
     ano_modelo: 2026,
     cor: "Prata",
     cilindradas: 1600,
@@ -32,9 +33,14 @@ test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homo
       response.end(JSON.stringify({ data: { dados: technicalDetails } }));
       return;
     }
+    const modelsByPlate = {
+      ABC6D78: { modeloDetalhes: { sintetico: false }, modelo: "true", modelo_bruto: {} },
+      ABC7D89: { modeloDetalhes: { sintetico: true }, modelo: {}, modelo_bruto: "Modelo Bruto" },
+    };
+    const details = query.placa === "ABC5D67" ? null : modelsByPlate[query.placa] || technicalDetails;
     response.end(JSON.stringify({
       homolog: query.placa === "ABC2D34",
-      "veicular-agrupados": { "agregados-propria": { data: { dados: query.placa === "ABC5D67" ? null : technicalDetails } } },
+      "veicular-agrupados": { "agregados-propria": { data: { dados: details } } },
     }));
   });
   const start = async (server) => {
@@ -132,10 +138,19 @@ test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homo
   assert.equal(callCount("TST1A23"), 1);
 
   const legacy = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+  legacy.vehicles.find((vehicle) => vehicle.plate === "ABC1D23").model = "true";
+  legacy.vehicleLookupCache.ABC1D23.model = "true";
   legacy.vehicles.push({ plate: "TST2A34", scope: "outra-conta", brand: "Informado manualmente", technicalDetails });
+  legacy.vehicles.find((vehicle) => vehicle.plate === "TST1A23" && vehicle.scope).model = "Modelo conferido";
   fs.writeFileSync(dataFile, JSON.stringify(legacy));
+  assert.equal((await lookup("ABC1D23")).vehicle.model, "Modelo Exemplo");
+  assert.equal((await lookup("ABC1D23", autonomousCookie)).vehicle.model, "Modelo Exemplo");
+  assert.equal(callCount("ABC1D23"), 1);
+  assert.equal((await lookup("TST1A23", autonomousCookie)).vehicle.model, "Modelo conferido");
   assert.equal((await lookup("TST2A34", employeeCookie)).vehicle.brand, "Marca Exemplo");
   assert.equal(callCount("TST2A34"), 0);
+  assert.equal((await lookup("ABC6D78")).vehicle.model, "");
+  assert.equal((await lookup("ABC7D89")).vehicle.model, "Modelo Bruto");
   assert.equal((await lookup("ABC2D34", employeeCookie)).homolog, true);
   assert.equal(callCount("ABC2D34"), 2);
 });

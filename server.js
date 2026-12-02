@@ -564,12 +564,35 @@ function vehicleFromApiResponse(data, plate, source = "api") {
   return vehicle.brand || vehicle.model || vehicle.year || vehicle.color ? vehicle : null;
 }
 
+function firstVehicleModel(...values) {
+  return values.find((value) =>
+    typeof value === "string" && value.trim() && !/^(?:true|false|\[object Object\])$/i.test(value.trim())
+  )?.trim() || "";
+}
+
+function vehicleModelFromDetails(details) {
+  return firstVehicleModel(
+    details?.modeloDetalhes?.sintetico,
+    details?.modelo,
+    details?.modelo_bruto,
+    details?.modeloDetalhes?.nome,
+    details?.modeloDetalhes?.descricao,
+    details?.modelo?.nome,
+    details?.modelo?.descricao,
+  );
+}
+
+function withLookupVehicleModel(vehicle) {
+  if (firstVehicleModel(vehicle.model)) return vehicle;
+  return { ...vehicle, model: sanitizeText(vehicleModelFromDetails(vehicle.technicalDetails), 100) };
+}
+
 function groupedVehicleFromDetails(plate, details) {
   return {
     ...cleanVehicleData({
       plate,
       brand: firstFilledValue(details.marcaDetalhes?.nome, details.marca, details.fabricante),
-      model: firstFilledValue(details.modeloDetalhes?.sintetico, details.modelo, details.modelo_bruto),
+      model: vehicleModelFromDetails(details),
       year: firstFilledValue(details.ano_modelo, details.ano_fabricacao),
       color: details.cor?.descricao || details.cor?.nome || (typeof details.cor === "string" ? details.cor : details.cor_veiculo),
       source: "apibrasil-agrupados",
@@ -614,8 +637,8 @@ async function saveVehicleLookupForScope(plate, apiVehicle, scope) {
   for (let attempt = 0; ; attempt += 1) {
     const store = await readStore();
     const existing = findVehicle(store, plate, scope);
-    if (existing && (!apiVehicle.technicalDetails || existing.technicalDetails)) return existing;
-    const vehicle = upsertVehicle(store, plate, apiVehicle, scope);
+    if (existing && (!apiVehicle.technicalDetails || existing.technicalDetails)) return withLookupVehicleModel(existing);
+    const vehicle = upsertVehicle(store, plate, withLookupVehicleModel(apiVehicle), scope);
     try {
       await writeStore(store);
       return vehicle;
@@ -2764,7 +2787,7 @@ async function handleApi(request, response, pathname) {
     const scope = context.user.role === "autonomous" ? context.user.id : "";
     const existing = findVehicle(context.store, plate, scope);
     if (existing && (vehicleApiProvider !== "apibrasil-agrupados" || existing.technicalDetails)) {
-      sendJson(response, 200, { found: true, source: "local", vehicle: existing });
+      sendJson(response, 200, { found: true, source: "local", vehicle: withLookupVehicleModel(existing) });
       return;
     }
     const { vehicle: apiVehicle, homolog, cached, lookupStatus, upstreamStatus } = await lookupSharedVehicle(plate, context.store);
@@ -2778,7 +2801,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     if (existing) {
-      sendJson(response, 200, { found: true, source: "local", vehicle: existing, lookupStatus, upstreamStatus });
+      sendJson(response, 200, { found: true, source: "local", vehicle: withLookupVehicleModel(existing), lookupStatus, upstreamStatus });
       return;
     }
     sendJson(response, 200, { found: false, source: lookupStatus === "not_configured" ? "none" : "api", vehicle: { plate }, lookupStatus, upstreamStatus });
