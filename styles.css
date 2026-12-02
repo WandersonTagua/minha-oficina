@@ -2862,22 +2862,22 @@ select {
 .garage-hero #openAutonomousService::before { content: "⊕"; margin-right: 8px; font-size: 20px; }
 .garage-hero #autonomousServiceForm { margin-top: 12px; }
 .garage-hero #autonomousServiceForm .service-card { color: var(--garage-text); }
-.garage-ui #autonomousServiceForm .field input {
+.garage-ui :is(#autonomousServiceForm, #garageVehicleLookupForm) .field input {
   color: var(--garage-text);
   background: var(--garage-bg);
   border-color: var(--garage-line);
   box-shadow: none;
   font-size: 16px;
 }
-.garage-ui #autonomousServiceForm .field input:focus {
+.garage-ui :is(#autonomousServiceForm, #garageVehicleLookupForm) .field input:focus {
   border-color: var(--garage-blue);
   box-shadow: 0 0 0 2px var(--garage-blue);
 }
-.garage-ui #autonomousServiceForm .field input::placeholder {
+.garage-ui :is(#autonomousServiceForm, #garageVehicleLookupForm) .field input::placeholder {
   color: var(--garage-muted);
   opacity: 1;
 }
-.garage-ui #autonomousServiceForm .field input:-webkit-autofill {
+.garage-ui :is(#autonomousServiceForm, #garageVehicleLookupForm) .field input:is(:autofill, :-webkit-autofill) {
   -webkit-text-fill-color: var(--garage-text);
   box-shadow: 0 0 0 100px var(--garage-bg) inset;
 }
