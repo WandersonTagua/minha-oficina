@@ -4,6 +4,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const webPush = require("web-push");
 const { createPostgresStorage, StorageConflictError, StorageUnavailableError } = require("./postgres-storage");
+const { renderServicePdf } = require("./service-pdf");
 
 const port = Number(process.env.PORT || 4173);
 const host = process.env.HOST || "127.0.0.1";
@@ -2025,7 +2026,7 @@ async function handleApi(request, response, pathname) {
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
     && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services"
     && pathname !== "/api/mechanical-tom/sponsor"
-    && !/^\/api\/services\/(?:start|sales|[^/]+\/(?:update|finish|history))$/.test(pathname)) {
+    && !/^\/api\/services\/(?:start|sales|[^/]+\/(?:update|finish|history|pdf))$/.test(pathname)) {
     sendJson(response, 403, { error: "Função indisponível para mecânicos autônomos." });
     return;
   }
@@ -2999,6 +3000,24 @@ async function handleApi(request, response, pathname) {
       ? context.user.role !== "autonomous" || service.mechanicId !== context.user.id
       : context.user.role === "autonomous" || service.organizationId !== context.user.organizationId)) {
       sendJson(response, 404, { error: "ServiÃ§o nÃ£o encontrado." });
+      return;
+    }
+
+    if (request.method === "GET" && action === "pdf" && pathname === `/api/services/${id}/pdf`) {
+      if (!service.autonomous || service.status !== "finished") {
+        sendJson(response, 409, { error: "O PDF fica disponível após a conclusão do serviço autônomo." });
+        return;
+      }
+      const pdf = await renderServicePdf(service);
+      const plate = normalizePlate(service.plate) || "veiculo";
+      const reference = id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8);
+      response.writeHead(200, {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="ordem-${plate}-${reference}.pdf"`,
+        "Content-Length": pdf.length,
+        "Cache-Control": "private, no-store",
+      });
+      response.end(pdf);
       return;
     }
 

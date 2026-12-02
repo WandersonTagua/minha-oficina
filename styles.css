@@ -3379,6 +3379,57 @@ select {
   border-color: var(--garage-line);
   color: var(--garage-text);
 }
+.garage-history-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 14px;
+  margin-top: 12px;
+}
+.garage-history-photos,
+.garage-history-actions {
+  display: grid;
+  gap: 8px;
+}
+.garage-history-photos .service-photo-toggle { margin-top: 0; }
+.garage-history-photos .service-photo-thumb { min-height: 44px; }
+.garage-history-action {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--garage-line);
+  border-radius: 50%;
+  background: var(--garage-panel);
+  color: var(--garage-blue);
+  box-shadow: 0 4px 10px #0003;
+}
+.garage-history-action-whatsapp {
+  background: #087d48;
+  border-color: #28a971;
+  color: #fff;
+}
+.garage-history-action:focus-visible {
+  outline: 2px solid var(--garage-blue);
+  outline-offset: 2px;
+}
+.garage-history-action svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.garage-history-share-options { grid-column: 1 / -1; }
+.garage-history-share-options:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.garage-history-share-options p { flex-basis: 100%; }
 .garage-record-main { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .garage-record-main > strong, .garage-record-heading strong { font-size: 14px; }
 .garage-record-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }

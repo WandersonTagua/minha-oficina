@@ -547,7 +547,7 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(oldPlate.body.mine[0].mileage, "");
     const order = {
       plate: "ABC1D23", mileage: "12345", requestId: "ordem-teste",
-      dashboardPhoto: "data:image/png;base64,AA==",
+      dashboardPhoto: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X8lz8AAAAASUVORK5CYII=",
       vehicleOwnerName: "Cliente Fictício",
       platePhoto: "data:image/jpeg;base64,AA==",
       vehicle: { brand: "Veículo Autônomo" },
@@ -560,6 +560,14 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(service.acceptance.vehicleOwnerName, "Cliente Fictício");
     assert.equal(service.platePhoto, order.platePhoto);
     assert.equal((await start(order)).body.mine.length, 1);
+    const pdfPath = `/api/services/${service.id}/pdf`;
+    const getPdf = (cookie) => fetch(`${baseUrl}${pdfPath}`, {
+      headers: cookie ? { Cookie: cookie } : {},
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal((await getPdf(first.cookie)).status, 409);
+    assert.equal((await getPdf()).status, 401);
+    assert.equal((await getPdf(second.cookie)).status, 404);
     const serviceAction = (action, cookie, body) => request(baseUrl, `/api/services/${service.id}/${action}`, {
       method: "POST", cookie, body,
     });
@@ -637,6 +645,12 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(updated.historyEditVersion, 1);
     assert.equal((await revise(service.id, first.cookie, changes)).response.status, 409);
     assert.equal((await report("2026-09-10", "2026-09-10")).body.totalCents, 18000);
+    const pdf = await getPdf(first.cookie);
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get("content-type"), "application/pdf");
+    assert.equal(pdf.headers.get("cache-control"), "private, no-store");
+    assert.match(pdf.headers.get("content-disposition"), /^attachment; filename="ordem-ABC1D23-[a-f0-9]{8}\.pdf"$/);
+    assert.match(Buffer.from(await pdf.arrayBuffer()).subarray(0, 8).toString(), /^%PDF-1\./);
 
     const removeAccount = (id, confirmation, cookie = ownerCookie) => request(baseUrl, `${adminRoute}/${id}`, {
       method: "DELETE", cookie, body: { confirmation },

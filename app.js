@@ -1793,8 +1793,7 @@ function createServicePhotoToggle(src, label) {
   return wrapper;
 }
 
-function createWhatsAppShare(service) {
-  const wrapper = document.createElement("div");
+function createWhatsAppShare(service, button = createElement("button", "button button-secondary", "Compartilhar no WhatsApp")) {
   const plate = normalizePlate(service.plate);
   const vehicle = service.vehicle || {};
   const identification = [vehicle.brand, vehicle.model, vehicle.year, vehicle.color].filter(Boolean).join(" · ");
@@ -1809,7 +1808,6 @@ function createWhatsAppShare(service) {
     photos.push({ mime, encoded, image, filename: `${prefix}-${plate}.${extension}` });
   }
 
-  const button = createElement("button", "button button-secondary", "Compartilhar no WhatsApp");
   button.type = "button";
   const fallback = document.createElement("div");
   fallback.hidden = true;
@@ -1843,8 +1841,7 @@ function createWhatsAppShare(service) {
     fallback.hidden = false;
     message.focus();
   });
-  wrapper.append(button, fallback);
-  return wrapper;
+  return { button, fallback };
 }
 
 function renderActiveServices() {
@@ -2013,7 +2010,10 @@ function createRunningServiceCard(service) {
   const autonomous = state.user?.role === "autonomous";
   if (autonomous) {
     if (service.platePhoto) card.append(createServicePhotoToggle(service.platePhoto, "Ver foto da placa"));
-    card.append(createWhatsAppShare(service));
+    const share = createWhatsAppShare(service);
+    const sharePanel = document.createElement("div");
+    sharePanel.append(share.button, share.fallback);
+    card.append(sharePanel);
     return createCompactRunningService(service, card, createAutonomousFinishForm(service));
   }
   const finishForm = createElement("form", "service-response-form");
@@ -2385,22 +2385,106 @@ function openServiceHistoryEditor(service) {
   dialog.showModal();
 }
 
+function createHistoryAction(label, icon, className = "") {
+  const button = createElement("button", `garage-history-action ${className}`.trim());
+  button.type = "button";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  button.innerHTML = icon;
+  return button;
+}
+
+function createServicePdfShare(service, button) {
+  const url = `/api/services/${encodeURIComponent(service.id)}/pdf`;
+  const fallback = createElement("div", "garage-history-share-options");
+  fallback.hidden = true;
+  const download = createElement("a", "button button-secondary", "Baixar PDF");
+  download.href = url;
+  const shareAgain = createElement("button", "button button-primary", "Compartilhar PDF");
+  shareAgain.type = "button";
+  shareAgain.hidden = true;
+  fallback.append(shareAgain, download);
+
+  let file;
+  async function sharePdf() {
+    if (!navigator.share || !navigator.canShare) {
+      download.click();
+      return;
+    }
+    button.disabled = shareAgain.disabled = true;
+    fallback.hidden = true;
+    try {
+      if (!file) {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok || !response.headers.get("Content-Type")?.startsWith("application/pdf")) {
+          const error = await response.json().catch(() => ({}));
+          throw new Error(error.error || "Não foi possível gerar o PDF do serviço.");
+        }
+        const filename = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "")?.[1] || "ordem-de-servico.pdf";
+        file = new File([await response.blob()], filename, { type: "application/pdf" });
+      }
+      const files = [file];
+      if (!navigator.canShare({ files })) {
+        download.click();
+        return;
+      }
+      if (navigator.userActivation?.isActive !== false) {
+        await navigator.share({ files });
+        return;
+      }
+      shareAgain.hidden = false;
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      shareAgain.hidden = !file;
+      if (!file) showToast(error.message);
+    } finally {
+      button.disabled = shareAgain.disabled = false;
+    }
+    fallback.hidden = false;
+    (shareAgain.hidden ? download : shareAgain).focus();
+  }
+  button.addEventListener("click", sharePdf);
+  shareAgain.addEventListener("click", sharePdf);
+  return fallback;
+}
+
+function createHistoryControls(service) {
+  const controls = createElement("div", "garage-history-controls");
+  const photos = createElement("div", "garage-history-photos");
+  if (service.dashboardPhoto) {
+    photos.append(createServicePhotoToggle(service.dashboardPhoto, `Ver foto do painel ${service.plate || ""}`.trim()));
+  }
+  if (service.platePhoto) photos.append(createServicePhotoToggle(service.platePhoto, "Ver foto da placa"));
+  const actions = createElement("div", "garage-history-actions");
+  if (service.status === "finished") {
+    const edit = createHistoryAction("Editar serviço", `
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m15 5 4 4M4 20l1-5L16.5 3.5a2.8 2.8 0 0 1 4 4L9 19Z"/>
+      </svg>`);
+    edit.setAttribute("aria-haspopup", "dialog");
+    edit.addEventListener("click", () => openServiceHistoryEditor(service));
+    actions.append(edit);
+  }
+  const finished = service.status === "finished";
+  const whatsapp = createHistoryAction(finished ? "Compartilhar serviço em PDF" : "Compartilhar no WhatsApp", `
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 21a9 9 0 1 0-7.9-4.7L3 21l4.8-1.1A9 9 0 0 0 12 21Z"/>
+      <path fill="currentColor" stroke="none" d="M8.8 7.4c.2-.4.4-.4.7-.4h.5c.2 0 .4.1.5.4l.9 2.1c.1.3 0 .5-.2.7l-.7.7a6 6 0 0 0 2.8 2.8l.7-.9c.2-.2.4-.3.7-.2l2 .9c.3.1.4.3.4.6-.1.9-.8 1.7-1.8 1.9-1 .2-2.5-.3-4.4-1.8C8.9 12.8 7.8 11 7.8 9.7c0-.9.4-1.8 1-2.3Z"/>
+    </svg>`, "garage-history-action-whatsapp");
+  const fallback = finished ? createServicePdfShare(service, whatsapp) : createWhatsAppShare(service, whatsapp).fallback;
+  fallback.classList.add("garage-history-share-options");
+  actions.append(whatsapp);
+  controls.append(photos, actions, fallback);
+  return controls;
+}
+
 function createServiceHistoryCard(service) {
   const card = createServiceSummary(service);
   card.classList.add("service-history-card");
-  if (service.dashboardPhoto) {
-    card.append(createServicePhotoToggle(service.dashboardPhoto, `Ver foto do painel ${service.plate || ""}`.trim()));
-  }
   if (state.user?.role === "autonomous") {
-    if (service.status === "finished") {
-      const edit = createElement("button", "button button-secondary", "Editar serviço");
-      edit.type = "button";
-      edit.setAttribute("aria-haspopup", "dialog");
-      edit.addEventListener("click", () => openServiceHistoryEditor(service));
-      card.append(edit);
-    }
-    if (service.platePhoto) card.append(createServicePhotoToggle(service.platePhoto, "Ver foto da placa"));
-    card.append(createWhatsAppShare(service));
+    card.append(createHistoryControls(service));
+  } else if (service.dashboardPhoto) {
+    card.append(createServicePhotoToggle(service.dashboardPhoto, `Ver foto do painel ${service.plate || ""}`.trim()));
   }
   appendServiceUpdates(card, service);
   if (service.rejectionReason) {

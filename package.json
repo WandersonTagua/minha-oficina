@@ -4,16 +4,18 @@
   "private": true,
   "description": "PWA multiusuário de gestão de oficina",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.9.0"
   },
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check app.js && node --check scripts/generate-vapid-keys.js && node --check test/critical-flows.test.js",
+    "check": "node --check server.js && node --check app.js && node --check service-pdf.js && node --check scripts/generate-vapid-keys.js && node --check test/critical-flows.test.js",
     "test": "node --test --test-concurrency=1",
     "generate:vapid": "node scripts/generate-vapid-keys.js"
   },
   "dependencies": {
+    "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
+    "sharp": "^0.35.6",
     "web-push": "^3.6.7"
   }
 }
