@@ -931,7 +931,7 @@ function formatCurrency(value) {
   }).format(Number(value || 0));
 }
 
-function formatDate(value) {
+function formatCalendarDate(value) {
   if (!value) return "Não informada";
   return new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" }).format(
     new Date(`${value}T00:00:00Z`),
@@ -2559,9 +2559,32 @@ function setGarageSalesFilter(open) {
   document.getElementById("garageSalesFilter").setAttribute("aria-expanded", String(open));
 }
 
+const salesCalendar = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+});
+let salesSearch;
+
 function currentSalesPeriod(now = new Date()) {
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(now);
-  return { from: `${today.slice(0, 7)}-01`, to: today };
+  const { year, month, day } = Object.fromEntries(salesCalendar.formatToParts(now).map(({ type, value }) => [type, value]));
+  return { from: `${year}-${month}-01`, to: `${year}-${month}-${day}` };
+}
+
+function searchCurrentSalesPeriod(form, { from, to } = currentSalesPeriod()) {
+  form.elements.from.value = from;
+  form.elements.to.value = to;
+  form.dataset.salesDefaultDate = to;
+  form.requestSubmit();
+}
+
+function refreshCurrentSalesPeriod() {
+  if (document.hidden || !document.getElementById("autonomousSalesSection").classList.contains("active")) return;
+  const form = document.getElementById("autonomousSalesForm");
+  const lastDefault = form.dataset.salesDefaultDate;
+  if (!lastDefault || form.elements.to.value !== lastDefault
+    || form.elements.from.value !== `${lastDefault.slice(0, 7)}-01`
+    || (form.contains(document.activeElement) && document.activeElement.type === "date")) return;
+  const now = currentSalesPeriod();
+  if (now.to !== lastDefault) searchCurrentSalesPeriod(form, now);
 }
 
 async function searchAutonomousSales(event) {
@@ -2572,16 +2595,21 @@ async function searchAutonomousSales(event) {
   const button = form.querySelector("button");
   const from = form.elements.from.value;
   const to = form.elements.to.value;
+  salesSearch?.abort();
+  salesSearch = null;
   if (from > to) {
     results.replaceChildren(createElement("p", "form-error", "A data inicial precisa ser anterior ou igual à data final."));
+    button.disabled = false;
     return;
   }
+  const search = new AbortController();
+  salesSearch = search;
   results.replaceChildren(createElement("p", "service-meta", "Buscando serviços finalizados…"));
   button.disabled = true;
   try {
     const params = new URLSearchParams({ from, to });
-    const report = await api(`/api/services/sales?${params}`);
-    if (state.user !== user) return;
+    const report = await api(`/api/services/sales?${params}`, { signal: search.signal, cache: "no-store" });
+    if (state.user !== user || salesSearch !== search) return;
     if (user.role === "autonomous") {
       const count = report.services.length;
       const pricedCount = count - report.withoutAmount;
@@ -2595,7 +2623,7 @@ async function searchAutonomousSales(event) {
       revenue.append(
         createElement("span", "", isMonth ? "Faturamento do mês" : "Faturamento no período"),
         createElement("strong", "", formatCurrency(report.totalCents / 100)),
-        createElement("small", "", from === to ? formatDate(from) : `${formatDate(from)} a ${formatDate(to)}`),
+        createElement("small", "", from === to ? formatCalendarDate(from) : `${formatCalendarDate(from)} a ${formatCalendarDate(to)}`),
       );
       const ticket = createElement("div", "garage-sales-metric");
       ticket.append(
@@ -2624,11 +2652,13 @@ async function searchAutonomousSales(event) {
         list.append(item);
       }
       results.replaceChildren(totals, list);
-      if (document.activeElement && form.contains(document.activeElement)) {
-        results.focus({ preventScroll: true });
-        results.scrollIntoView({ block: "nearest" });
+      if (event.submitter && form.elements.from.value === from && form.elements.to.value === to) {
+        if (form.contains(document.activeElement)) {
+          results.focus({ preventScroll: true });
+          results.scrollIntoView({ block: "nearest" });
+        }
+        setGarageSalesFilter(false);
       }
-      setGarageSalesFilter(false);
       return;
     }
     results.replaceChildren(
@@ -2643,15 +2673,18 @@ async function searchAutonomousSales(event) {
       const amount = service.chargedAmountCents === null ? "Valor não informado" : formatCurrency(service.chargedAmountCents / 100);
       item.append(
         createElement("strong", "", service.title),
-        createElement("small", "service-meta", `${service.plate} · ${formatDate(service.finishedOn)} · ${amount}`),
+        createElement("small", "service-meta", `${service.plate} · ${formatCalendarDate(service.finishedOn)} · ${amount}`),
       );
       if (service.serviceItems?.length) item.append(createServiceItemsList(service.serviceItems));
       results.append(item);
     }
   } catch (error) {
-    if (state.user === user) results.replaceChildren(createElement("p", "form-error", error.message));
+    if (state.user === user && salesSearch === search) results.replaceChildren(createElement("p", "form-error", error.message));
   } finally {
-    button.disabled = false;
+    if (salesSearch === search) {
+      salesSearch = null;
+      button.disabled = false;
+    }
   }
 }
 
@@ -3153,14 +3186,10 @@ function showSection(sectionName) {
   elements.serviceHistorySection.classList.toggle("active", sectionName === "serviceHistory");
   document.getElementById("vehicleLookupSection").classList.toggle("active", sectionName === "vehicleLookup");
   const salesSection = document.querySelector("#autonomousSalesSection");
-  const openingSales = sectionName === "autonomousSales" && !salesSection.classList.contains("active");
   salesSection.classList.toggle("active", sectionName === "autonomousSales");
-  if (openingSales && ["autonomous", "employee"].includes(state.user?.role)) {
-    const form = document.getElementById("autonomousSalesForm");
-    const { from, to } = currentSalesPeriod();
-    form.elements.from.value = from;
-    form.elements.to.value = to;
-    form.requestSubmit();
+  if (sectionName === "autonomousSales" && ["autonomous", "employee"].includes(state.user?.role)) {
+    setGarageSalesFilter(false);
+    searchCurrentSalesPeriod(document.getElementById("autonomousSalesForm"));
   }
   document.querySelector("#mechanicalTomSection").classList.toggle("active", sectionName === "mechanicalTom");
   if (sectionName === "mechanicalTom") {
@@ -3384,6 +3413,7 @@ async function deleteOrganization(user) {
 async function refreshServices() {
   const user = state.user;
   if (!user || (!user.organizationId && user.role !== "autonomous")) return;
+  refreshCurrentSalesPeriod();
   const previous = state.services;
   try {
     const [services, attendance] = await Promise.all([
@@ -4098,6 +4128,7 @@ document.querySelector("#generateInviteLinkButton").addEventListener("click", ()
 });
 window.addEventListener("focus", refreshOwnerRegistrations);
 window.addEventListener("focus", refreshServices);
+document.addEventListener("visibilitychange", refreshCurrentSalesPeriod);
 navigator.serviceWorker?.addEventListener("message", (event) => {
   if (event.data?.type === "refresh-services") refreshServices();
 });
