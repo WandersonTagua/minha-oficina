@@ -21,7 +21,12 @@ test("confirma e-mail antes de liberar a conta e recupera senha com link de uso 
   });
   const { server, createEmptyStore, hashPassword } = require("../server");
   const store = createEmptyStore();
-  store.users.push({ id: "owner", role: "owner", active: true, email: "dono@example.com" });
+  const ownerPassword = hashPassword("senha-do-dono");
+  store.users.push({
+    id: "owner", role: "owner", active: true, name: "Dono Teste", email: "dono@example.com",
+    emailVerifiedAddress: "dono@example.com", passwordSalt: ownerPassword.salt, passwordHash: ownerPassword.hash,
+    profile: { name: "Dono Teste" },
+  });
   const legacyPassword = hashPassword("senha-legada");
   store.users.push({
     id: "legacy", role: "autonomous", active: true, name: "Conta legada", email: "legacy@example.com",
@@ -34,8 +39,10 @@ test("confirma e-mail antes de liberar a conta e recupera senha com link de uso 
     fs.rmSync(directory, { recursive: true, force: true });
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  const post = (route, body, cookie = "") => fetch(base + route, {
-    method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body),
+  const post = (route, body, cookie = "", address = "") => fetch(base + route, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie, ...(address && { "X-Forwarded-For": address }) },
+    body: JSON.stringify(body),
   });
   const requestLink = (body, cookie) => post("/api/auth/account-email/request", body, cookie);
   const complete = (body) => post("/api/auth/account-email/complete", body);
@@ -81,4 +88,45 @@ test("confirma e-mail antes de liberar a conta e recupera senha com link de uso 
   assert.equal((await legacy.json()).user.emailVerified, false);
   assert.equal((await requestLink({ kind: "verify" }, legacy.headers.get("set-cookie").split(";")[0])).status, 200);
   assert.equal(messages[2].to[0], "legacy@example.com");
+
+  await context.test("troca o e-mail do dono na mesma conta após confirmar o novo endereço", async () => {
+    const oldEmail = "dono@example.com";
+    const newEmail = "connect-car@example.com";
+    const ownerLogin = await login(oldEmail, "senha-do-dono");
+    assert.equal(ownerLogin.status, 200);
+    const ownerCookie = ownerLogin.headers.get("set-cookie").split(";")[0];
+    const legacyCookie = legacy.headers.get("set-cookie").split(";")[0];
+    const change = (cookie, email = newEmail, password = "senha-do-dono") =>
+      post("/api/auth/account-email/request", { kind: "change", email, password }, cookie, "203.0.113.10");
+    const confirm = (token, password = "senha-do-dono") =>
+      post("/api/auth/account-email/complete", { kind: "change", token, password }, "", "203.0.113.11");
+    assert.equal((await change("")).status, 403);
+    assert.equal((await change(legacyCookie)).status, 403);
+    assert.equal((await change(ownerCookie, newEmail, "senha-incorreta")).status, 401);
+    assert.equal((await change(ownerCookie, oldEmail)).status, 400);
+    assert.equal((await change(ownerCookie, "legacy@example.com")).status, 409);
+    assert.equal((await change(ownerCookie, newEmail.toUpperCase())).status, 200);
+    assert.equal((await change(ownerCookie)).status, 429);
+    assert.deepEqual(messages[3].to, [newEmail]);
+    assert.equal(messages.length, 4);
+    const token = tokenFrom(messages[3], "change");
+    assert.equal(fs.readFileSync(process.env.DATA_FILE, "utf8").includes(token), false);
+    assert.equal((await login(oldEmail, "senha-do-dono")).status, 200);
+    assert.equal((await login(newEmail, "senha-do-dono")).status, 401);
+    assert.equal((await confirm(token, "senha-incorreta")).status, 400);
+    const changed = await confirm(token);
+    assert.equal(changed.status, 200);
+    assert.deepEqual(await changed.json(), { ok: true, email: newEmail, previousEmail: oldEmail });
+    assert.equal((await confirm(token)).status, 400);
+    assert.equal((await fetch(base + "/api/auth/me", { headers: { Cookie: ownerCookie } })).status, 401);
+    assert.equal((await login(oldEmail, "senha-do-dono")).status, 401);
+    const signedInAgain = await login(newEmail, "senha-do-dono");
+    assert.equal(signedInAgain.status, 200);
+    const { user } = await signedInAgain.json();
+    assert.equal(user.id, "owner");
+    assert.equal(user.name, "Dono Teste");
+    assert.equal(user.role, "owner");
+    assert.equal(user.emailVerified, true);
+    assert.equal(user.profile.name, "Dono Teste");
+  });
 });

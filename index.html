@@ -658,6 +658,12 @@
                 <button class="button button-secondary" id="verifyExistingEmail" type="button">Enviar confirmação</button>
               </article>
 
+              <article class="profile-form card" id="ownerEmailChangeCard" hidden>
+                <h3>Alterar e-mail de login</h3>
+                <p>Confirme o novo endereço pelo link que você receber.</p>
+                <button class="button button-secondary" id="openOwnerEmailChange" type="button" aria-haspopup="dialog">Alterar e-mail</button>
+              </article>
+
               <article class="profile-form card" id="backupCard">
                 <div class="tv-form-header">
                   <div>
@@ -1000,7 +1006,7 @@
     <dialog id="accountEmailDialog" class="account-email-dialog" aria-labelledby="accountEmailTitle">
       <header><h2 id="accountEmailTitle"></h2><button id="closeAccountEmail" type="button" aria-label="Fechar">×</button></header>
       <form id="accountEmailForm">
-        <label class="field" id="accountEmailAddressField">E-mail<input name="email" type="email" autocomplete="username" required /></label>
+        <label class="field" id="accountEmailAddressField"><span id="accountEmailAddressLabel">E-mail</span><input name="email" type="email" maxlength="254" autocomplete="username" required /></label>
         <label class="field" id="accountEmailPasswordField" hidden><span id="accountEmailPasswordLabel"></span><input name="password" type="password" minlength="8" maxlength="128" required disabled /></label>
         <p id="accountEmailMessage" role="status"></p>
         <button class="button button-primary" type="submit">Continuar</button>
@@ -1127,6 +1133,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=81"></script>
+    <script src="/app.js?v=82"></script>
   </body>
 </html>

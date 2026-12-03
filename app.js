@@ -643,6 +643,7 @@ function showOwnerSetup(enabled) {
 function showAuthenticated(user) {
   state.user = user;
   document.getElementById("accountEmailCard").hidden = Boolean(user.emailVerified);
+  document.getElementById("ownerEmailChangeCard").hidden = user.role !== "owner";
   state.profile = {
     name: user.profile?.name || user.name || "",
     specialty: user.profile?.specialty || "",
@@ -832,16 +833,19 @@ async function syncPushSubscriptionQuietly() {
   }
 }
 
-async function loadApp() {
+function openAccountEmailLink() {
   const accountLink = new URLSearchParams(window.location.hash.slice(1));
   const kind = accountLink.get("account");
   const token = accountLink.get("token");
-  if (["verify", "reset"].includes(kind) && token) {
-    history.replaceState(null, "", window.location.pathname + window.location.search);
-    showAuth();
-    openAccountEmail(kind, token);
-    return;
-  }
+  if (!["verify", "reset", "change"].includes(kind) || !token) return false;
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  showAuth();
+  openAccountEmail(kind, token);
+  return true;
+}
+
+async function loadApp() {
+  if (openAccountEmailLink()) return;
   state.inviteToken = findInviteTokenFromUrl();
   if (state.inviteToken) {
     showAuth();
@@ -3826,15 +3830,19 @@ function openAccountEmail(kind, token = "") {
   accountEmailForm.dataset.kind = kind;
   const { email, password } = accountEmailForm.elements;
   document.getElementById("accountEmailAddressField").hidden = Boolean(token);
-  document.getElementById("accountEmailPasswordField").hidden = !token;
+  document.getElementById("accountEmailPasswordField").hidden = !(token || kind === "change");
   email.disabled = Boolean(token);
-  password.disabled = !token;
-  email.value = token ? "" : elements.loginEmail.value.trim();
+  password.disabled = !(token || kind === "change");
+  email.value = token || kind === "change" ? "" : elements.loginEmail.value.trim();
+  document.getElementById("accountEmailAddressLabel").textContent = kind === "change" ? "Novo e-mail" : "E-mail";
   password.autocomplete = kind === "reset" ? "new-password" : "current-password";
   document.getElementById("accountEmailPasswordLabel").textContent = kind === "reset" ? "Nova senha" : "Senha atual da conta";
-  document.getElementById("accountEmailTitle").textContent = kind === "reset"
-    ? (token ? "Definir nova senha" : "Recuperar senha")
-    : (token ? "Confirmar e-mail" : "Reenviar confirmação");
+  const titles = {
+    reset: token ? "Definir nova senha" : "Recuperar senha",
+    verify: token ? "Confirmar e-mail" : "Reenviar confirmação",
+    change: token ? "Confirmar novo e-mail" : "Alterar e-mail de login",
+  };
+  document.getElementById("accountEmailTitle").textContent = titles[kind];
   document.getElementById("accountEmailMessage").textContent = "";
   accountEmailForm.querySelector("button").textContent = token ? "Confirmar" : "Enviar e-mail";
   accountEmailDialog.showModal();
@@ -3847,6 +3855,8 @@ accountEmailDialog.addEventListener("close", () => {
 document.getElementById("closeAccountEmail").addEventListener("click", () => accountEmailDialog.close());
 document.getElementById("openPasswordRecovery").addEventListener("click", () => openAccountEmail("reset"));
 document.getElementById("openEmailConfirmation").addEventListener("click", () => openAccountEmail("verify"));
+document.getElementById("openOwnerEmailChange").addEventListener("click", () => openAccountEmail("change"));
+window.addEventListener("hashchange", openAccountEmailLink);
 accountEmailForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = event.submitter;
@@ -3856,17 +3866,35 @@ accountEmailForm.addEventListener("submit", async (event) => {
   const { email, password } = accountEmailForm.elements;
   button.disabled = true;
   try {
-    await api(`/api/auth/account-email/${token ? "complete" : "request"}`, {
+    const fields = token ? { kind, token, password: password.value } : { kind, email: email.value };
+    if (!token && kind === "change") fields.password = password.value;
+    const result = await api(`/api/auth/account-email/${token ? "complete" : "request"}`, {
       method: "POST",
-      body: JSON.stringify(token ? { kind, token, password: password.value } : { kind, email: email.value }),
+      body: JSON.stringify(fields),
     });
     if (token) {
+      if (kind === "change") {
+        if (document.getElementById("rememberLoginEmail").checked
+          && elements.loginEmail.value.trim().toLowerCase() === result.previousEmail) {
+          rememberLoginEmail(result.email);
+        }
+        elements.loginEmail.value = result.email;
+      }
       accountEmailDialog.close();
-      showToast(kind === "verify" ? "E-mail confirmado. Entre na sua conta." : "Senha atualizada. Entre com a nova senha.");
+      const notices = {
+        verify: "E-mail confirmado. Entre na sua conta.",
+        reset: "Senha atualizada. Entre com a nova senha.",
+        change: "E-mail alterado. Entre com o novo endereço e a mesma senha.",
+      };
+      showToast(notices[kind]);
     } else {
-      message.textContent = kind === "reset"
-        ? "Se o e-mail estiver confirmado, você receberá o link de recuperação."
-        : "Se houver uma confirmação pendente, você receberá um novo link.";
+      password.value = "";
+      const notices = {
+        reset: "Se o e-mail estiver confirmado, você receberá o link de recuperação.",
+        verify: "Se houver uma confirmação pendente, você receberá um novo link.",
+        change: "Enviamos o link ao novo endereço. Use o e-mail atual até confirmar a troca.",
+      };
+      message.textContent = notices[kind];
     }
   } catch (error) {
     message.textContent = error.message;

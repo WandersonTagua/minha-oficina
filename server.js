@@ -943,17 +943,23 @@ function createFreeAutonomousUser({ name, email, passwordData, acceptedAt, versi
 
 const accountEmailDigest = (token) => crypto.createHash("sha256").update(token).digest("hex");
 
-function prepareAccountEmail(user, kind) {
+function prepareAccountEmail(user, kind, recipient = user.email) {
   const token = crypto.randomBytes(32).toString("base64url");
   const now = Date.now();
   const minutes = kind === "verify" ? 60 : 30;
-  user.accountEmailAction = {
+  const action = {
     kind, email: user.email, digest: accountEmailDigest(token), issuedAt: now, expiresAt: now + minutes * 60_000,
   };
+  if (kind === "change") user.pendingOwnerEmail = { ...action, newEmail: recipient };
+  else user.accountEmailAction = action;
   const url = new URL("/", accountEmailOrigin);
   url.hash = new URLSearchParams({ account: kind, token }).toString();
-  const subject = kind === "verify" ? "Confirme seu e-mail no Minha Oficina" : "Redefina sua senha do Minha Oficina";
-  return { from: emailFrom, to: [user.email], subject,
+  const subject = {
+    verify: "Confirme seu e-mail no Minha Oficina",
+    reset: "Redefina sua senha do Minha Oficina",
+    change: "Confirme seu novo e-mail no Minha Oficina",
+  }[kind];
+  return { from: emailFrom, to: [recipient], subject,
     text: `${subject}\n\n${url.href}\n\nO link vale por ${minutes} minutos. Se você não solicitou, ignore esta mensagem.` };
 }
 
@@ -966,9 +972,16 @@ async function sendAccountEmail(message) {
       signal: AbortSignal.timeout(8_000),
     });
     if (!response.ok) console.error("Falha no envio de e-mail de conta. HTTP", response.status);
+    return response.ok;
   } catch {
     console.error("Falha na comunicação com o serviço de e-mail de conta.");
+    return false;
   }
+}
+
+function accountEmailInUse(store, email) {
+  return store.users.some((user) => user.email === email)
+    || (store.autonomousApplications || []).some((application) => application.email === email);
 }
 
 function isOperationalRole(role) {
@@ -996,6 +1009,7 @@ function setUserPassword(user, password) {
   user.passwordSalt = passwordData.salt;
   user.passwordHash = passwordData.hash;
   delete user.accountEmailAction;
+  delete user.pendingOwnerEmail;
 }
 
 function ensureSeedUser(store, data) {
@@ -1962,7 +1976,7 @@ async function handleApi(request, response, pathname) {
     recordFailedLogin(request, accountEmailAttempts);
     const body = await readJsonBody(request);
     const { kind } = body;
-    if (!["verify", "reset"].includes(kind)) {
+    if (!["verify", "reset", "change"].includes(kind)) {
       sendJson(response, 400, { error: "Solicitação inválida." });
       return;
     }
@@ -1973,6 +1987,39 @@ async function handleApi(request, response, pathname) {
         return;
       }
       const email = normalizeEmail(body.email);
+      if (kind === "change") {
+        const session = getSession(request);
+        const owner = session && store.users.find((item) => item.id === session.userId && item.active !== false && item.role === "owner");
+        if (!owner) {
+          sendJson(response, 403, { error: "Entre na conta do dono para alterar o e-mail de login." });
+          return;
+        }
+        const password = typeof body.password === "string" ? body.password : "";
+        if (password.length < 8 || password.length > 128 || !passwordMatches(password, owner)) {
+          sendJson(response, 401, { error: "A senha atual está incorreta." });
+          return;
+        }
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === owner.email) {
+          sendJson(response, 400, { error: "Informe um endereço de e-mail válido e diferente do atual." });
+          return;
+        }
+        if (accountEmailInUse(store, email)) {
+          sendJson(response, 409, { error: "Este e-mail já está vinculado a uma conta ou solicitação." });
+          return;
+        }
+        if (owner.pendingOwnerEmail?.issuedAt > Date.now() - 60_000) {
+          sendJson(response, 429, { error: "Aguarde um minuto antes de solicitar outro link." });
+          return;
+        }
+        const message = prepareAccountEmail(owner, kind, email);
+        await writeStore(store);
+        if (!await sendAccountEmail(message)) {
+          sendJson(response, 502, { error: "Não foi possível confirmar o envio. Aguarde um minuto e tente novamente." });
+          return;
+        }
+        sendJson(response, 200, { ok: true });
+        return;
+      }
       const session = kind === "verify" && !email ? getSession(request) : null;
       const user = store.users.find((item) => item.active !== false && (session ? item.id === session.userId : item.email === email));
       const eligible = user && (kind === "reset" ? user.emailVerifiedAddress === user.email
@@ -1989,15 +2036,34 @@ async function handleApi(request, response, pathname) {
     const token = typeof body.token === "string" ? body.token : "";
     const password = typeof body.password === "string" ? body.password : "";
     const digest = /^[A-Za-z0-9_-]{43}$/.test(token) ? accountEmailDigest(token) : null;
-    const user = digest && store.users.find((item) => item.active !== false
-      && item.accountEmailAction?.digest === digest && item.accountEmailAction.kind === kind
-      && item.accountEmailAction.email === item.email && item.accountEmailAction.expiresAt > Date.now());
+    const user = digest && store.users.find((item) => {
+      if (item.active === false || (kind === "change" && item.role !== "owner")) return false;
+      const action = kind === "change" ? item.pendingOwnerEmail : item.accountEmailAction;
+      return action?.digest === digest && action.kind === kind && action.email === item.email && action.expiresAt > Date.now();
+    });
     if (!user || (kind === "reset" && user.emailVerifiedAddress !== user.email)) {
       sendJson(response, 400, { error: "Este link é inválido ou expirou. Solicite outro e-mail." });
       return;
     }
-    if (password.length < 8 || password.length > 128 || (kind === "verify" && !passwordMatches(password, user))) {
-      sendJson(response, 400, { error: kind === "verify" ? "Informe a senha atual da conta." : "Informe uma senha de 8 a 128 caracteres." });
+    if (password.length < 8 || password.length > 128 || (kind !== "reset" && !passwordMatches(password, user))) {
+      sendJson(response, 400, { error: kind === "reset" ? "Informe uma senha de 8 a 128 caracteres." : "Informe a senha atual da conta." });
+      return;
+    }
+    if (kind === "change") {
+      const { newEmail } = user.pendingOwnerEmail;
+      if (accountEmailInUse(store, newEmail)) {
+        sendJson(response, 409, { error: "Este e-mail já está vinculado a uma conta ou solicitação." });
+        return;
+      }
+      const previousEmail = user.email;
+      user.email = newEmail;
+      user.emailVerifiedAddress = newEmail;
+      delete user.pendingOwnerEmail;
+      delete user.accountEmailAction;
+      recordAudit(store, user, "account.email_changed", { targetId: user.id });
+      await writeStore(store);
+      invalidateUserSessions(user.id);
+      sendJson(response, 200, { ok: true, email: newEmail, previousEmail });
       return;
     }
     if (kind === "verify") user.emailVerifiedAddress = user.email;
