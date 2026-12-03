@@ -4138,7 +4138,62 @@ garageVehicleLookupForm.addEventListener("submit", (event) => {
 document.getElementById("garageOil").addEventListener("click", () => {
   showToast("Tabela de Óleo é um recurso Premium. Disponível em breve.");
 });
-document.getElementById("garageObd").addEventListener("click", () => showToast("Códigos OBD2 disponíveis em breve."));
+const garageObdDialog = document.getElementById("garageObdDialog");
+const garageObdForm = document.getElementById("garageObdForm");
+const garageObdInput = garageObdForm.elements.code;
+const garageObdButton = garageObdForm.querySelector("button[type=submit]");
+const garageObdStatus = document.getElementById("garageObdStatus");
+const garageObdResult = document.getElementById("garageObdResult");
+
+document.getElementById("garageObd").addEventListener("click", () => garageObdDialog.showModal());
+document.getElementById("closeGarageObd").addEventListener("click", () => garageObdDialog.close());
+garageObdInput.addEventListener("input", () => {
+  garageObdResult.hidden = true;
+  garageObdStatus.textContent = "";
+  garageObdStatus.classList.remove("is-error");
+  garageObdInput.removeAttribute("aria-invalid");
+});
+garageObdForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (garageObdButton.disabled) return;
+  const code = garageObdInput.value.trim().toUpperCase();
+  garageObdResult.hidden = true;
+  garageObdStatus.classList.remove("is-error");
+  if (!/^[PBCU][0-3][0-9A-F]{3}$/.test(code)) {
+    garageObdInput.setAttribute("aria-invalid", "true");
+    garageObdInput.focus();
+    garageObdStatus.classList.add("is-error");
+    garageObdStatus.textContent = "Digite um código OBD2 de 5 caracteres, como P0300.";
+    return;
+  }
+
+  garageObdInput.value = code;
+  garageObdInput.readOnly = true;
+  garageObdButton.disabled = true;
+  garageObdStatus.textContent = "Consultando o Gemini…";
+  try {
+    const result = await api("/api/obd/explain", { method: "POST", body: JSON.stringify({ code }) });
+    document.getElementById("garageObdResultTitle").textContent = `Significado de ${result.code}`;
+    document.getElementById("garageObdMeaning").textContent = result.meaning;
+    for (const [id, items] of [["garageObdCauses", result.causes], ["garageObdChecks", result.checks]]) {
+      const section = document.getElementById(id);
+      section.hidden = !items.length;
+      section.querySelector("ul").replaceChildren(...items.map((item) => {
+        const element = document.createElement("li");
+        element.textContent = item;
+        return element;
+      }));
+    }
+    garageObdResult.hidden = false;
+    garageObdStatus.textContent = "Explicação carregada.";
+  } catch (error) {
+    garageObdStatus.classList.add("is-error");
+    garageObdStatus.textContent = error.status ? error.message : "Sem conexão para consultar o Gemini. Tente novamente.";
+  } finally {
+    garageObdInput.readOnly = false;
+    garageObdButton.disabled = false;
+  }
+});
 
 const garageCalculator = document.getElementById("garageCalculator");
 document.getElementById("openGarageCalculator").addEventListener("click", () => garageCalculator.showModal());

@@ -2868,6 +2868,36 @@ select {
 .garage-calculator form { display: grid; gap: 10px; }
 .garage-calculator form :is(input, select) { min-height: 42px; font-size: 16px; }
 .garage-calculator output:not(:empty) { padding: 10px; border-radius: 10px; background: var(--garage-bg); color: var(--garage-blue); font-weight: 800; overflow-wrap: anywhere; }
+.garage-obd-dialog {
+  width: min(520px, calc(100% - 28px));
+  max-height: min(88dvh, calc(100% - 32px));
+}
+.garage-obd-dialog .field input {
+  background: var(--garage-bg);
+  color: var(--garage-text);
+  border-color: var(--garage-line);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.garage-obd-dialog .field input:focus { border-color: var(--garage-blue); box-shadow: 0 0 0 2px var(--garage-blue); }
+.garage-obd-dialog .field input::placeholder { color: var(--garage-muted); text-transform: none; }
+.garage-obd-dialog small, .garage-obd-status { color: var(--garage-muted); }
+.garage-obd-status { margin: 10px 0 0; }
+.garage-obd-status:empty { margin: 0; }
+.garage-obd-status.is-error { color: #ffacb0; }
+.garage-day .garage-obd-status.is-error { color: var(--danger); }
+.garage-obd-result {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--garage-line);
+  border-radius: 14px;
+  background: var(--garage-bg);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.garage-obd-result h3, .garage-obd-result h4 { margin: 0 0 5px; }
+.garage-obd-result p, .garage-obd-result ul { margin: 0 0 12px; }
+.garage-obd-result ul { padding-left: 20px; }
 .service-history-editor {
   width: min(560px, calc(100% - 28px));
   max-height: 86dvh;

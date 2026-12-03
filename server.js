@@ -5,6 +5,7 @@ const crypto = require("node:crypto");
 const webPush = require("web-push");
 const { createPostgresStorage, StorageConflictError, StorageUnavailableError } = require("./postgres-storage");
 const { renderServicePdf } = require("./service-pdf");
+const { explainObdCode } = require("./obd-explanation");
 
 const port = Number(process.env.PORT || 4173);
 const host = process.env.HOST || "127.0.0.1";
@@ -18,6 +19,23 @@ if (!["file", "postgres"].includes(storageBackend)) {
 const postgresStorage = storageBackend === "postgres"
   ? createPostgresStorage(process.env.DATABASE_URL, createEmptyStore)
   : null;
+const obdFile = `${dataFile}.obd.json`;
+const obdStorage = postgresStorage || {
+  readObdExplanation(code) {
+    return readObdFile()[code];
+  },
+  saveObdExplanation(code, explanation) {
+    const explanations = readObdFile();
+    if (explanations[code]) return explanations[code];
+    explanations[code] = explanation;
+    try {
+      writeJsonFile(obdFile, explanations);
+    } catch (error) {
+      throw new StorageUnavailableError(error.code);
+    }
+    return explanation;
+  },
+};
 const ownerSetupKey = String(process.env.OWNER_SETUP_KEY || "").trim();
 const resendApiKey = String(process.env.RESEND_API_KEY || "").trim();
 const emailFrom = String(process.env.ACCOUNT_EMAIL_FROM || "").trim();
@@ -299,9 +317,22 @@ function migrateStore(store) {
 
 async function writeStore(store) {
   if (postgresStorage) return postgresStorage.write(store);
-  const temporaryFile = `${dataFile}.tmp`;
-  fs.writeFileSync(temporaryFile, JSON.stringify(store, null, 2), { mode: 0o600 });
-  fs.renameSync(temporaryFile, dataFile);
+  writeJsonFile(dataFile, store);
+}
+
+function writeJsonFile(file, value) {
+  const temporaryFile = `${file}.tmp`;
+  fs.writeFileSync(temporaryFile, JSON.stringify(value, null, 2), { mode: 0o600 });
+  fs.renameSync(temporaryFile, file);
+}
+
+function readObdFile() {
+  try {
+    return JSON.parse(fs.readFileSync(obdFile, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    throw new StorageUnavailableError(error.code);
+  }
 }
 
 function userForExport(user) {
@@ -2113,10 +2144,21 @@ async function handleApi(request, response, pathname) {
   const context = await requireUser(request, response);
   if (!context) return;
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
-    && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services"
+    && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services" && pathname !== "/api/obd/explain"
     && pathname !== "/api/mechanical-tom/sponsor"
     && !/^\/api\/services\/(?:start|sales|[^/]+\/(?:update|finish|history|pdf))$/.test(pathname)) {
     sendJson(response, 403, { error: "Função indisponível para mecânicos autônomos." });
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/obd/explain") {
+    if (context.user.role !== "autonomous") {
+      sendJson(response, 403, { error: "Consulta disponível no painel do Mecânico Autônomo." });
+      return;
+    }
+    const body = await readJsonBody(request);
+    const result = await explainObdCode(body?.code, context.user.id, obdStorage);
+    sendJson(response, result.status, result.body);
     return;
   }
 

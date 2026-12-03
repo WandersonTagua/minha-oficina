@@ -118,6 +118,21 @@ preencher o formulário. Use `VEHICLE_API_HOMOLOG=false` somente depois de confi
 o acesso e as condições da conta para consultas reais. Mantenha a chave no
 Render. O preenchimento manual continua disponível.
 
+### Explicação de códigos OBD2 com Gemini
+
+Crie uma chave em [Google AI Studio](https://aistudio.google.com/api-keys) em um
+projeto no nível gratuito, sem cobrança ativa. Adicione a chave como
+`GEMINI_API_KEY` nas variáveis de ambiente de `minha-oficina-dev` no Render.
+O servidor usa `gemini-3.1-flash-lite` e a chave fica no ambiente do servidor.
+
+No painel do Mecânico Autônomo, abra **Códigos OBD2** e digite `P0300` para
+testar. Apenas o código digitado é enviado ao Google junto das instruções fixas
+da ferramenta. Cada explicação recebida com sucesso fica salva por código e é
+reutilizada por todos os mecânicos autônomos do ambiente, sem prazo de expiração.
+No Render com `STORAGE_BACKEND=postgres`, as explicações sobrevivem a reinícios
+e deploys. No modo local `file`, ficam em um arquivo ao lado de `DATA_FILE`.
+Consultas a códigos novos têm limite de frequência para poupar a cota do projeto.
+
 ### Notificações estáveis
 
 Gere um par de chaves uma única vez:

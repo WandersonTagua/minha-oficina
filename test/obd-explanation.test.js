@@ -1,0 +1,99 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+test("consulta OBD2 protege a chave e envia somente o código técnico ao Gemini", async (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "minha-oficina-obd-"));
+  process.env.DATA_FILE = path.join(directory, "store.json");
+  process.env.STORAGE_BACKEND = "file";
+  process.env.GEMINI_API_KEY = "chave-de-teste";
+  const fetch = globalThis.fetch;
+  const calls = [];
+  const explanation = { meaning: "Falhas de ignição em múltiplos cilindros.", causes: ["Problema na ignição"], checks: ["Leia os códigos associados."] };
+  context.mock.method(globalThis, "fetch", (url, options) => {
+    if (!url.startsWith("https://generativelanguage.googleapis.com/")) return fetch(url, options);
+    calls.push({ url, options });
+    if (calls.length > 1) return Promise.resolve(new Response("limite interno do provedor", { status: 429 }));
+    return Promise.resolve(Response.json({ candidates: [{
+      finishReason: "STOP",
+      content: { parts: [{ text: "Texto interno", thought: true }, { text: JSON.stringify(explanation) }] },
+    }] }));
+  });
+
+  const { createEmptyStore, hashPassword } = require("../server");
+  let { server } = require("../server");
+  const store = createEmptyStore();
+  const password = "senha-local-ficticia";
+  const passwordData = hashPassword(password);
+  for (const role of ["owner", "autonomous"]) {
+    const email = `${role}@example.com`;
+    store.users.push({ id: role, name: role, role, active: true, email, emailVerifiedAddress: email,
+      passwordSalt: passwordData.salt, passwordHash: passwordData.hash });
+  }
+  fs.writeFileSync(process.env.DATA_FILE, JSON.stringify(store));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  context.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const post = (route, body, cookie) => fetch(`http://127.0.0.1:${server.address().port}${route}`, {
+    method: "POST", headers: { "Content-Type": "application/json", ...(cookie && { Cookie: cookie }) },
+    body: JSON.stringify(body),
+  });
+  const login = async (role) => {
+    const response = await post("/api/auth/login", { email: `${role}@example.com`, password });
+    assert.equal(response.status, 200);
+    return response.headers.get("set-cookie").split(";")[0];
+  };
+  const lookup = (body, cookie) => post("/api/obd/explain", body, cookie);
+  const owner = await login("owner");
+  const autonomous = await login("autonomous");
+  assert.equal((await lookup({ code: "P0300" })).status, 401);
+  assert.equal((await lookup({ code: "P0300" }, owner)).status, 403);
+  assert.equal((await lookup({ code: "ABC1D23" }, autonomous)).status, 400);
+  assert.equal(calls.length, 0);
+
+  const results = await Promise.all([
+    lookup({ code: " p0300 ", plate: "ABC1D23", email: "cliente@example.com" }, autonomous),
+    lookup({ code: "P0300" }, autonomous),
+  ]);
+  for (const response of results) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { code: "P0300", ...explanation });
+  }
+  assert.equal(calls.length, 1);
+  const { url, options } = calls[0];
+  assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent");
+  assert.equal(options.method, "POST");
+  assert.equal(options.headers["x-goog-api-key"], "chave-de-teste");
+  assert.deepEqual(JSON.parse(options.body).contents, [{ parts: [{ text: "P0300" }] }]);
+  assert.doesNotMatch(options.body, /ABC1D23|@example\.com|chave-de-teste/);
+
+  const quota = await lookup({ code: "P0420" }, autonomous);
+  assert.equal(quota.status, 429);
+  assert.match((await quota.json()).error, /Gemini atingiu o limite/);
+  const localLimit = await lookup({ code: "P0171" }, autonomous);
+  assert.equal(localLimit.status, 429);
+  assert.match((await localLimit.json()).error, /Aguarde um minuto/);
+  assert.equal((await lookup({ code: "P0300" }, autonomous)).status, 200);
+  assert.equal(calls.length, 2);
+
+  const persisted = JSON.parse(fs.readFileSync(`${process.env.DATA_FILE}.obd.json`, "utf8"));
+  assert.deepEqual(persisted, { P0300: { code: "P0300", ...explanation } });
+
+  await new Promise((resolve) => server.close(resolve));
+  delete require.cache[require.resolve("../server")];
+  delete require.cache[require.resolve("../obd-explanation")];
+  delete process.env.GEMINI_API_KEY;
+  ({ server } = require("../server"));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+  const newSession = await login("autonomous");
+  const saved = await lookup({ code: "p0300" }, newSession);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { code: "P0300", ...explanation });
+  assert.equal((await lookup({ code: "P0420" }, newSession)).status, 503);
+  assert.equal(calls.length, 2);
+});

@@ -68,9 +68,14 @@ function createPostgresStorage(connectionString, createEmptyStore) {
             plate text PRIMARY KEY,
             payload jsonb NOT NULL
           );
+          CREATE TABLE IF NOT EXISTS minha_oficina_dev.obd_explanations (
+            code text PRIMARY KEY,
+            payload jsonb NOT NULL
+          );
           ALTER TABLE minha_oficina_dev.app_state ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.media ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.vehicle_lookup ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE minha_oficina_dev.obd_explanations ENABLE ROW LEVEL SECURITY;
         `);
         await client.query(
           "INSERT INTO minha_oficina_dev.app_state (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
@@ -146,6 +151,27 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         } finally {
           client.release();
         }
+      });
+    },
+    async readObdExplanation(code) {
+      await initialize();
+      const { rows } = await run(() => pool.query(
+        "SELECT payload FROM minha_oficina_dev.obd_explanations WHERE code = $1", [code],
+      ));
+      return rows[0]?.payload;
+    },
+    async saveObdExplanation(code, explanation) {
+      await initialize();
+      return run(async () => {
+        const { rowCount } = await pool.query(`
+          INSERT INTO minha_oficina_dev.obd_explanations (code, payload) VALUES ($1, $2::jsonb)
+          ON CONFLICT (code) DO NOTHING
+        `, [code, JSON.stringify(explanation)]);
+        if (rowCount) return explanation;
+        const { rows: [existing] } = await pool.query(
+          "SELECT payload FROM minha_oficina_dev.obd_explanations WHERE code = $1", [code],
+        );
+        return existing.payload;
       });
     },
     async readMedia(name) {
