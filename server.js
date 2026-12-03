@@ -3085,8 +3085,10 @@ async function handleApi(request, response, pathname) {
     const [, , , id, action] = pathname.split("/");
     const isFinish = request.method === "POST" && action === "finish";
     const isHistoryEdit = request.method === "PATCH" && action === "history";
-    const serviceBody = isFinish || isHistoryEdit ? await readJsonBody(request) : null;
-    if (isFinish || isHistoryEdit) context.store = await readStore();
+    const isHistoryDelete = request.method === "DELETE" && pathname === `/api/services/${id}/history`;
+    const writesService = isFinish || isHistoryEdit || isHistoryDelete;
+    const serviceBody = writesService ? await readJsonBody(request) : null;
+    if (writesService) context.store = await readStore();
     const service = (context.store.services || []).find((item) => item.id === id);
     if (!service || (service.autonomous
       ? context.user.role !== "autonomous" || service.mechanicId !== context.user.id
@@ -3113,14 +3115,24 @@ async function handleApi(request, response, pathname) {
       return;
     }
 
-    if (isHistoryEdit) {
-      if (!service.autonomous || service.status !== "finished") {
-        sendJson(response, 403, { error: "A edição está disponível para serviços autônomos finalizados." });
+    if (isHistoryEdit || isHistoryDelete) {
+      const allowedStatuses = isHistoryDelete ? ["finished", "rejected"] : ["finished"];
+      if (!service.autonomous || !allowedStatuses.includes(service.status)) {
+        sendJson(response, 403, { error: isHistoryDelete
+          ? "A exclusão está disponível para os seus serviços do Histórico."
+          : "A edição está disponível para serviços autônomos finalizados." });
         return;
       }
       const version = service.historyEditVersion || 0;
       if (serviceBody?.historyEditVersion !== version) {
         sendJson(response, 409, { error: "Este registro foi atualizado. Reabra o serviço para ver a versão mais recente." });
+        return;
+      }
+      if (isHistoryDelete) {
+        context.store.services = context.store.services.filter((item) => item.id !== id);
+        recordAudit(context.store, context.user, "service.history_deleted", { targetId: id });
+        await writeStore(context.store);
+        sendJson(response, 200, { ok: true });
         return;
       }
       const items = parseAutonomousServiceItems(serviceBody.serviceItems);

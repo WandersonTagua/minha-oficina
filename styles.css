@@ -3357,13 +3357,14 @@ select {
   box-shadow: none;
 }
 .garage-ui #serviceHistorySection .service-inbox-card > h3 { display: none; }
+.garage-history-entry { position: relative; }
 .garage-history-row {
   border: 1px solid var(--garage-line);
   border-radius: 17px;
   background: var(--garage-panel);
   color: var(--garage-text);
 }
-.garage-history-row:first-of-type { border-color: #3b6db878; }
+.garage-history-entry:first-of-type > .garage-history-row { border-color: #3b6db878; }
 .garage-history-summary, .garage-sales-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -3372,6 +3373,10 @@ select {
   padding: 13px;
 }
 .garage-history-summary { list-style: none; cursor: pointer; }
+.garage-history-entry > .garage-history-row > .garage-history-summary {
+  min-height: 68px;
+  padding-inline-end: 65px;
+}
 .garage-history-summary::-webkit-details-marker { display: none; }
 .garage-history-row > .service-history-card { margin: 0 10px 10px; }
 .garage-ui .garage-history-row > .service-history-card {
@@ -3410,6 +3415,18 @@ select {
   border-color: #28a971;
   color: #fff;
 }
+.garage-history-entry > .garage-history-action-delete {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-end: 11px;
+  color: #ffadb7;
+  border-color: #9d5c69;
+}
+.garage-day .garage-history-entry > .garage-history-action-delete {
+  color: #9d2438;
+  border-color: #d4a1aa;
+}
+.garage-history-action-delete:disabled { opacity: 0.5; }
 .garage-history-action:focus-visible {
   outline: 2px solid var(--garage-blue);
   outline-offset: 2px;

@@ -652,6 +652,21 @@ test("fluxos críticos da oficina", async (context) => {
     assert.match(pdf.headers.get("content-disposition"), /^attachment; filename="ordem-ABC1D23-[a-f0-9]{8}\.pdf"$/);
     assert.match(Buffer.from(await pdf.arrayBuffer()).subarray(0, 8).toString(), /^%PDF-1\./);
 
+    const removeOrder = (id, cookie, historyEditVersion = 0) => request(baseUrl, `/api/services/${id}/history`, {
+      method: "DELETE", cookie, body: { historyEditVersion },
+    });
+    assert.equal((await removeOrder(service.id, second.cookie, 1)).response.status, 404);
+    assert.equal((await removeOrder(service.id, managerCookie, 1)).response.status, 404);
+    assert.equal((await removeOrder(oldPlate.body.mine[0].id, second.cookie)).response.status, 403);
+    assert.equal((await removeOrder(service.id, first.cookie)).response.status, 409);
+    assert.equal((await removeOrder(service.id, first.cookie, 1)).response.status, 200);
+    assert.equal((await removeOrder(service.id, first.cookie, 1)).response.status, 404);
+    assert.equal((await getPdf(first.cookie)).status, 404);
+    const afterOrderRemoval = await request(baseUrl, "/api/services", { cookie: first.cookie });
+    assert.deepEqual(afterOrderRemoval.body.history.map(({ id }) => id).sort(), ["fora-do-dia", "sem-valor", "zero"]);
+    assert.equal((await report("2026-09-10", "2026-09-10")).body.totalCents, 0);
+    assert.equal((await request(baseUrl, vehiclePath, { cookie: first.cookie })).body.vehicle.brand, "Veículo Autônomo");
+
     const removeAccount = (id, confirmation, cookie = ownerCookie) => request(baseUrl, `${adminRoute}/${id}`, {
       method: "DELETE", cookie, body: { confirmation },
     });

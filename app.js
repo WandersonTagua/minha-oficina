@@ -2523,6 +2523,41 @@ function createServiceHistoryCard(service) {
   return card;
 }
 
+const deletingHistoryServices = new Set();
+
+async function deleteHistoryService(service, button) {
+  const user = state.user;
+  if (deletingHistoryServices.has(service.id) || user?.role !== "autonomous") return;
+  const label = service.plate ? `${service.title} (${service.plate})` : service.title;
+  if (!window.confirm(`Excluir definitivamente a ordem "${label}"? Os dados e as fotos desta ordem serão apagados.`)) return;
+  deletingHistoryServices.add(service.id);
+  button.disabled = true;
+  const hadFocus = document.activeElement === button;
+  try {
+    await api(`/api/services/${encodeURIComponent(service.id)}/history`, {
+      method: "DELETE",
+      body: JSON.stringify({ historyEditVersion: service.historyEditVersion }),
+    });
+    if (state.user !== user) return;
+    state.services = { ...state.services, history: state.services.history.filter((item) => item.id !== service.id) };
+    renderServiceHistory();
+    if (hadFocus && document.activeElement === document.body) {
+      const next = elements.serviceHistoryList.querySelector("summary") || document.getElementById("autonomousHistoryPlate");
+      next.focus({ preventScroll: true });
+    }
+    showToast("Ordem de serviço excluída.");
+  } catch (error) {
+    if (state.user !== user) return;
+    showToast(error.message);
+    if ([404, 409].includes(error.status)) void refreshServices();
+  } finally {
+    deletingHistoryServices.delete(service.id);
+    button.disabled = false;
+    const current = elements.serviceHistoryList.querySelector(`[data-delete-order="${CSS.escape(service.id)}"]`);
+    if (current) current.disabled = false;
+  }
+}
+
 function renderServiceHistory() {
   if (!elements.serviceHistoryList) return;
   const autonomous = state.user?.role === "autonomous";
@@ -2564,7 +2599,17 @@ function renderServiceHistory() {
     summary.append(main, createElement("strong", hasAmount ? "garage-record-amount" : "service-meta",
       hasAmount ? formatCurrency(service.chargedAmountCents / 100) : serviceStatusLabel(service.status)));
     row.append(summary, card);
-    return row;
+    const entry = createElement("div", "garage-history-entry");
+    const remove = createHistoryAction("Excluir ordem", `
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>
+      </svg>`, "garage-history-action-delete");
+    remove.dataset.deleteOrder = service.id;
+    remove.disabled = deletingHistoryServices.has(service.id);
+    remove.setAttribute("aria-label", `Excluir ordem de serviço ${service.title}${service.plate ? ` (${service.plate})` : ""}`);
+    remove.addEventListener("click", () => deleteHistoryService(service, remove));
+    entry.append(row, remove);
+    return entry;
   }));
 }
 
