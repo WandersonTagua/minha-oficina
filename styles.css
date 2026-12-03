@@ -3375,7 +3375,7 @@ select {
 .garage-history-summary { list-style: none; cursor: pointer; }
 .garage-history-entry > .garage-history-row > .garage-history-summary {
   min-height: 68px;
-  padding-inline-end: 65px;
+  padding-inline-end: 46px;
 }
 .garage-history-summary::-webkit-details-marker { display: none; }
 .garage-history-row > .service-history-card { margin: 0 10px 10px; }
@@ -3417,10 +3417,16 @@ select {
 }
 .garage-history-entry > .garage-history-action-delete {
   position: absolute;
-  inset-block-start: 12px;
+  inset-block-start: 22px;
   inset-inline-end: 11px;
+  width: 24px;
+  height: 24px;
   color: #ffadb7;
   border-color: #9d5c69;
+}
+.garage-history-action.garage-history-action-delete svg {
+  width: 13px;
+  height: 13px;
 }
 .garage-day .garage-history-entry > .garage-history-action-delete {
   color: #9d2438;
