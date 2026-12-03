@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application' version '8.13.0'
+}
+
+android {
+    namespace 'br.com.minhaoficina.dev'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'br.com.minhaoficina.dev'
+        minSdk 23
+        targetSdk 36
+        versionCode 6
+        versionName '0.1.5-dev'
+    }
+
+    sourceSets {
+        main.res.srcDir(layout.buildDirectory.dir('generated/minhaOficinaIcon'))
+    }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity:1.11.0'
+    implementation 'androidx.core:core:1.17.0'
+}
+
+def prepareAppIcon = tasks.register('prepareAppIcon', Copy) {
+    from(rootProject.file('../icon-192.png'))
+    into(layout.buildDirectory.dir('generated/minhaOficinaIcon/mipmap-xxxhdpi'))
+    rename { 'ic_launcher.png' }
+}
+
+tasks.named('preBuild') { dependsOn(prepareAppIcon) }
