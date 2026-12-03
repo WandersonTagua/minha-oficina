@@ -1912,7 +1912,10 @@ function createPendingServiceCard(service) {
   card.classList.add("service-pending-card");
   const form = createElement("form", "service-response-form");
   form.dataset.serviceId = service?.id || "";
-  if (!service) form.dataset.startRequestId = crypto.randomUUID();
+  if (!service) {
+    form.dataset.startRequestId = crypto.randomUUID();
+    form.autocomplete = "off";
+  }
   form.innerHTML = `
     <label class="field">
       <span>Placa do veículo</span>
@@ -1959,7 +1962,9 @@ function createPendingServiceCard(service) {
     </label>` : ""}
     <div class="service-actions">
       <button class="button button-primary" type="submit">${service ? "Aceitar serviço" : "Salvar e iniciar serviço"}</button>
-      ${service ? '<button class="button button-secondary" type="button" data-reject-service>Rejeitar</button>' : ""}
+      ${service
+        ? '<button class="button button-secondary" type="button" data-reject-service>Rejeitar</button>'
+        : '<button class="button button-secondary" type="button" data-cancel-service>Cancelar</button>'}
     </div>
     <p class="service-submit-status" data-service-submit-status role="status" hidden></p>
   `;
@@ -1982,6 +1987,14 @@ function createPendingServiceCard(service) {
     delete form.dataset.vehicleSource;
   });
   form.querySelector("[data-reject-service]")?.addEventListener("click", () => rejectService(form, service.id));
+  form.querySelector("[data-cancel-service]")?.addEventListener("click", () => {
+    if (form.dataset.submitting === "true") return;
+    const hasDraft = [...new FormData(form).values()].some((value) =>
+      typeof value === "string" ? value.trim() !== "" : Boolean(value.name));
+    if (hasDraft && !window.confirm("Descartar os dados e as fotos deste rascunho?")) return;
+    resetAutonomousServiceForm();
+    document.getElementById("openAutonomousService").focus();
+  });
   card.append(form);
   return card;
 }
@@ -3599,7 +3612,7 @@ async function lookupVehicleForForm(form) {
   const button = form.querySelector("[data-lookup-vehicle]");
   if (button.disabled) return;
   const details = form.querySelector("[data-vehicle-details]");
-  const isCurrentLookup = () => state.user === user && normalizePlate(form.elements.plate.value) === plate;
+  const isCurrentLookup = () => form.isConnected && state.user === user && normalizePlate(form.elements.plate.value) === plate;
   const manualFallback = standalone ? "" : " Preencha manualmente e continue o aceite.";
   button.disabled = true;
   details.replaceChildren();
@@ -3652,7 +3665,7 @@ async function lookupVehicleForForm(form) {
     status.textContent = "Consulta indisponível." + manualFallback;
     showToast(error.message);
   } finally {
-    if (state.user === user) button.disabled = false;
+    if (form.isConnected && state.user === user && form.dataset.submitting !== "true") button.disabled = false;
   }
 }
 
