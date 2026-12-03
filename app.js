@@ -4170,7 +4170,7 @@ garageObdForm.addEventListener("submit", async (event) => {
   garageObdInput.value = code;
   garageObdInput.readOnly = true;
   garageObdButton.disabled = true;
-  garageObdStatus.textContent = "Consultando o Gemini…";
+  garageObdStatus.textContent = "Consultando a Minha Oficina AI…";
   try {
     const result = await api("/api/obd/explain", { method: "POST", body: JSON.stringify({ code }) });
     document.getElementById("garageObdResultTitle").textContent = `Significado de ${result.code}`;
@@ -4188,7 +4188,7 @@ garageObdForm.addEventListener("submit", async (event) => {
     garageObdStatus.textContent = "Explicação carregada.";
   } catch (error) {
     garageObdStatus.classList.add("is-error");
-    garageObdStatus.textContent = error.status ? error.message : "Sem conexão para consultar o Gemini. Tente novamente.";
+    garageObdStatus.textContent = error.status ? error.message : "Sem conexão para consultar a Minha Oficina AI. Tente novamente.";
   } finally {
     garageObdInput.readOnly = false;
     garageObdButton.disabled = false;

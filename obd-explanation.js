@@ -27,10 +27,10 @@ function cleanList(value) {
 }
 
 async function requestGemini(code, model) {
-  const unavailable = { status: 502, body: { error: "Não foi possível concluir a consulta ao Gemini. Tente novamente." } };
+  const unavailable = { status: 502, body: { error: "Não foi possível concluir a consulta à Minha Oficina AI. Tente novamente." } };
   const temporary = {
     status: 503,
-    body: { error: "O Gemini está temporariamente indisponível. Tente de novo em instantes." },
+    body: { error: "A Minha Oficina AI está temporariamente indisponível. Tente de novo em instantes." },
     retryable: true,
   };
   let response;
@@ -60,7 +60,7 @@ async function requestGemini(code, model) {
     console.warn("Consulta OBD2: HTTP recebido do Gemini", model, response.status);
     await response.body?.cancel().catch(() => {});
     if (response.status === 429) {
-      return { status: 429, body: { error: "O Gemini atingiu o limite de consultas. Tente mais tarde." } };
+      return { status: 429, body: { error: "A Minha Oficina AI atingiu o limite de consultas. Tente mais tarde." } };
     }
     if ([500, 502, 503, 504].includes(response.status)) return temporary;
     return unavailable;

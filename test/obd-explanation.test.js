@@ -76,7 +76,7 @@ test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a res
 
   const quota = await lookup({ code: "P0420" }, autonomous);
   assert.equal(quota.status, 429);
-  assert.match((await quota.json()).error, /Gemini atingiu o limite/);
+  assert.match((await quota.json()).error, /Minha Oficina AI atingiu o limite/);
   const localLimit = await lookup({ code: "P0171" }, autonomous);
   assert.equal(localLimit.status, 429);
   assert.match((await localLimit.json()).error, /Aguarde um minuto/);
