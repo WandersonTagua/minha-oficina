@@ -1,5 +1,8 @@
+const { setTimeout: wait } = require("node:timers/promises");
+
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
-const geminiEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
+const primaryGeminiModel = "gemini-3.1-flash-lite";
+const fallbackGeminiModel = "gemini-3.5-flash-lite";
 const pendingExplanations = new Map();
 let recentRequests = [];
 
@@ -23,10 +26,16 @@ function cleanList(value) {
     .slice(0, 3).map((item) => item.trim().slice(0, 300));
 }
 
-async function askGemini(code) {
-  const unavailable = { status: 502, body: { error: "Não foi possível consultar o Gemini agora. Tente novamente." } };
+async function requestGemini(code, model) {
+  const unavailable = { status: 502, body: { error: "Não foi possível concluir a consulta ao Gemini. Tente novamente." } };
+  const temporary = {
+    status: 503,
+    body: { error: "O Gemini está temporariamente indisponível. Tente de novo em instantes." },
+    retryable: true,
+  };
+  let response;
   try {
-    const response = await fetch(geminiEndpoint, {
+    response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": geminiApiKey },
       redirect: "error",
@@ -34,30 +43,66 @@ async function askGemini(code) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: instructions }] },
         contents: [{ parts: [{ text: code }] }],
-        generationConfig: { maxOutputTokens: 768, responseMimeType: "application/json", responseJsonSchema: responseSchema },
+        generationConfig: {
+          maxOutputTokens: 1024,
+          thinkingConfig: { thinkingLevel: "MINIMAL" },
+          responseMimeType: "application/json",
+          responseJsonSchema: responseSchema,
+        },
       }),
     });
-    if (!response.ok) {
-      console.warn("Consulta OBD2: HTTP recebido do Gemini", response.status);
-      await response.body?.cancel().catch(() => {});
-      if (response.status === 429) {
-        return { status: 429, body: { error: "O Gemini atingiu o limite de consultas. Tente mais tarde." } };
+  } catch (error) {
+    console.warn("Consulta OBD2: falha de conexão com o Gemini", model, error?.name === "TimeoutError" ? "timeout" : "rede");
+    return temporary;
+  }
+
+  if (!response.ok) {
+    console.warn("Consulta OBD2: HTTP recebido do Gemini", model, response.status);
+    await response.body?.cancel().catch(() => {});
+    if (response.status === 429) {
+      return { status: 429, body: { error: "O Gemini atingiu o limite de consultas. Tente mais tarde." } };
+    }
+    if ([500, 502, 503, 504].includes(response.status)) return temporary;
+    return unavailable;
+  }
+
+  try {
+    const data = await response.json();
+    const candidate = data.candidates?.[0];
+    if (candidate?.finishReason !== "STOP") {
+      const reason = candidate?.finishReason;
+      const safeReason = typeof reason === "string" && /^[A-Z_]{1,40}$/.test(reason) ? reason : "sem resposta";
+      console.warn("Consulta OBD2: resposta sem conclusão", model, safeReason);
+      if (reason === "MAX_TOKENS" || (!reason && !data.promptFeedback?.blockReason)) {
+        return { ...unavailable, retryable: true };
       }
       return unavailable;
     }
-    const data = await response.json();
-    const candidate = data.candidates?.[0];
-    if (candidate?.finishReason !== "STOP") return unavailable;
     const text = candidate.content?.parts?.filter((part) => !part.thought).map((part) => part.text || "").join("");
     const result = JSON.parse(text || "{}");
-    if (typeof result?.meaning !== "string" || !result.meaning.trim()) return unavailable;
+    if (typeof result?.meaning !== "string" || !result.meaning.trim()) {
+      console.warn("Consulta OBD2: resposta sem explicação", model);
+      return { ...unavailable, retryable: true };
+    }
     return {
       status: 200,
       body: { code, meaning: result.meaning.trim().slice(0, 500), causes: cleanList(result.causes), checks: cleanList(result.checks) },
     };
-  } catch {
-    return unavailable;
+  } catch (error) {
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+      console.warn("Consulta OBD2: tempo esgotado ao ler resposta", model);
+      return temporary;
+    }
+    console.warn("Consulta OBD2: resposta inválida do Gemini", model);
+    return { ...unavailable, retryable: true };
   }
+}
+
+async function askGemini(code) {
+  const result = await requestGemini(code, primaryGeminiModel);
+  if (!result.retryable) return result;
+  await wait(900 + Math.floor(Math.random() * 300));
+  return requestGemini(code, fallbackGeminiModel);
 }
 
 async function loadExplanation(code, userId, storage) {

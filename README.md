@@ -123,7 +123,9 @@ Render. O preenchimento manual continua disponível.
 Crie uma chave em [Google AI Studio](https://aistudio.google.com/api-keys) em um
 projeto no nível gratuito, sem cobrança ativa. Adicione a chave como
 `GEMINI_API_KEY` nas variáveis de ambiente de `minha-oficina-dev` no Render.
-O servidor usa `gemini-3.1-flash-lite` e a chave fica no ambiente do servidor.
+O servidor usa `gemini-3.1-flash-lite`, com uma tentativa via `gemini-3.5-flash-lite`
+quando ocorre uma falha temporária. Os dois modelos oferecem acesso no nível
+gratuito do Gemini, e a chave fica no ambiente do servidor.
 
 No painel do Mecânico Autônomo, abra **Códigos OBD2** e digite `P0300` para
 testar. Apenas o código digitado é enviado ao Google junto das instruções fixas

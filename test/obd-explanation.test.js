@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-test("consulta OBD2 protege a chave e envia somente o código técnico ao Gemini", async (context) => {
+test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a resposta", async (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "minha-oficina-obd-"));
   process.env.DATA_FILE = path.join(directory, "store.json");
   process.env.STORAGE_BACKEND = "file";
@@ -15,7 +15,8 @@ test("consulta OBD2 protege a chave e envia somente o código técnico ao Gemini
   context.mock.method(globalThis, "fetch", (url, options) => {
     if (!url.startsWith("https://generativelanguage.googleapis.com/")) return fetch(url, options);
     calls.push({ url, options });
-    if (calls.length > 1) return Promise.resolve(new Response("limite interno do provedor", { status: 429 }));
+    if (calls.length === 1) return Promise.resolve(new Response("falha temporária do provedor", { status: 503 }));
+    if (calls.length > 2) return Promise.resolve(new Response("limite interno do provedor", { status: 429 }));
     return Promise.resolve(Response.json({ candidates: [{
       finishReason: "STOP",
       content: { parts: [{ text: "Texto interno", thought: true }, { text: JSON.stringify(explanation) }] },
@@ -63,13 +64,15 @@ test("consulta OBD2 protege a chave e envia somente o código técnico ao Gemini
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { code: "P0300", ...explanation });
   }
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   const { url, options } = calls[0];
   assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent");
   assert.equal(options.method, "POST");
   assert.equal(options.headers["x-goog-api-key"], "chave-de-teste");
   assert.deepEqual(JSON.parse(options.body).contents, [{ parts: [{ text: "P0300" }] }]);
   assert.doesNotMatch(options.body, /ABC1D23|@example\.com|chave-de-teste/);
+  assert.equal(calls[1].url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
+  assert.deepEqual(calls[1].options, { ...options, signal: calls[1].options.signal });
 
   const quota = await lookup({ code: "P0420" }, autonomous);
   assert.equal(quota.status, 429);
@@ -78,7 +81,7 @@ test("consulta OBD2 protege a chave e envia somente o código técnico ao Gemini
   assert.equal(localLimit.status, 429);
   assert.match((await localLimit.json()).error, /Aguarde um minuto/);
   assert.equal((await lookup({ code: "P0300" }, autonomous)).status, 200);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 
   const persisted = JSON.parse(fs.readFileSync(`${process.env.DATA_FILE}.obd.json`, "utf8"));
   assert.deepEqual(persisted, { P0300: { code: "P0300", ...explanation } });
@@ -95,5 +98,5 @@ test("consulta OBD2 protege a chave e envia somente o código técnico ao Gemini
   assert.equal(saved.status, 200);
   assert.deepEqual(await saved.json(), { code: "P0300", ...explanation });
   assert.equal((await lookup({ code: "P0420" }, newSession)).status, 503);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
