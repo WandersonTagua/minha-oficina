@@ -45,9 +45,34 @@ body {
 }
 
 body.auth-pending .app-shell,
-body.authenticated .auth-screen {
+body.authenticated .auth-screen,
+body.session-checking .auth-card {
   display: none;
 }
+
+body.app-loading .page-section { visibility: hidden; }
+
+.connection-notice:not([hidden]) {
+  position: fixed;
+  z-index: 60;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 10px 14px;
+  border: 1px solid #557493;
+  border-radius: 12px;
+  color: #f2f7ff;
+  background: #102235;
+  font-size: .9rem;
+  box-shadow: var(--shadow-soft);
+}
+
+.connection-notice button { color: inherit; background: transparent; border: 0; text-decoration: underline; }
 
 button,
 input,

@@ -22,9 +22,13 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=87" />
+    <link rel="stylesheet" href="/styles.css?v=88" />
   </head>
-  <body class="auth-pending">
+  <body class="auth-pending session-checking">
+    <div class="connection-notice" id="connectionNotice">
+      <span id="connectionMessage" role="status">Conectando ao Minha Oficina…</span>
+      <button id="retryConnection" type="button" hidden>Tentar agora</button>
+    </div>
     <section class="auth-screen" id="authScreen">
       <div class="auth-visual">
         <a class="brand auth-brand" href="/" aria-label="Minha Oficina">
@@ -1181,6 +1185,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=87"></script>
+    <script src="/app.js?v=88"></script>
   </body>
 </html>

@@ -1,5 +1,6 @@
 const state = {
   user: null,
+  sessionPhase: "checking",
   tools: [],
   mechanicTools: [],
   services: {
@@ -219,6 +220,7 @@ const elements = {
 };
 
 async function api(path, options = {}) {
+  const user = state.user;
   const response = await fetch(path, {
     ...options,
     headers: {
@@ -226,22 +228,33 @@ async function api(path, options = {}) {
       ...(options.headers || {}),
     },
   });
-  const body = await response.json().catch(() => ({}));
+  const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = new Error(body.error || "Não foi possível concluir a solicitação.");
+    const error = new Error(body?.error || "Não foi possível concluir a solicitação.");
     error.status = response.status;
-    error.code = body.code || "";
-    if (["expired", "blocked"].includes(error.code) && state.user) {
+    error.code = body?.code || "";
+    if (sessionEnded(error) && user && state.user === user) {
       showAuth();
       elements.loginError.textContent = error.message;
     }
     throw error;
   }
+  if (!body || typeof body !== "object") throw new Error("O servidor ainda não respondeu com os dados do aplicativo.");
   return body;
+}
+
+function sessionEnded(error) {
+  return ["session_required", "account_disabled", "expired", "blocked"].includes(error.code);
 }
 
 function showAuth() {
   state.user = null;
+  state.sessionPhase = "signed-out";
+  resumeRequest = null;
+  servicesRefresh = null;
+  showConnectionNotice();
+  document.getElementById("retryConnection").disabled = false;
+  document.body.classList.remove("session-checking", "app-loading");
   document.getElementById("apiUsageResults").hidden = true;
   for (const id of ["geminiUsageMetrics", "geminiUsageModels", "vehicleUsageMetrics"]) {
     document.getElementById(id).replaceChildren();
@@ -328,8 +341,7 @@ async function submitAutonomousApplication(event) {
       return;
     }
     showAuthenticated(user);
-    await refreshRoleData();
-    renderAll();
+    await resumeApp();
     showToast("Conta grátis criada.");
   } catch (error) {
     message.textContent = error.message;
@@ -653,7 +665,7 @@ function showOwnerSetup(enabled) {
   elements.loginPassword.maxLength = enabled ? 128 : 524288;
 }
 
-function showAuthenticated(user) {
+function applyAuthenticatedUser(user) {
   state.user = user;
   document.getElementById("accountEmailCard").hidden = Boolean(user.emailVerified);
   document.getElementById("ownerEmailChangeCard").hidden = user.role !== "owner";
@@ -675,12 +687,18 @@ function showAuthenticated(user) {
   } catch {}
   setGarageTheme(dayMode);
   setupRoleUi();
-  const startingSection = { autonomous: "mechanicalTom", employee: "attendance", owner: "team" };
-  showSection(startingSection[user.role] || "home");
-  document.body.classList.remove("auth-pending");
-  document.body.classList.add("authenticated");
   renderOrganizationBrand();
   renderSubscriptionNotice();
+}
+
+function showAuthenticated(user) {
+  state.sessionPhase = "loading";
+  applyAuthenticatedUser(user);
+  const startingSection = { autonomous: "mechanicalTom", employee: "attendance", owner: "team" };
+  showSection(savedSectionFor(user) || startingSection[user.role] || "home");
+  document.body.classList.remove("auth-pending", "session-checking");
+  document.body.classList.add("authenticated", "app-loading");
+  showConnectionNotice("Carregando os dados do Minha Oficina…");
 }
 
 function renderSubscriptionNotice() {
@@ -857,67 +875,148 @@ function openAccountEmailLink() {
   return true;
 }
 
-async function loadApp() {
+function loadApp() {
   if (openAccountEmailLink()) return;
   state.inviteToken = findInviteTokenFromUrl();
   if (state.inviteToken) {
     showAuth();
     return;
   }
+  void resumeApp();
+}
+
+let resumeRequest;
+let connectionRetryTimer;
+
+function showConnectionNotice(message = "", retry = false) {
+  if (!message) clearTimeout(connectionRetryTimer);
+  document.getElementById("connectionNotice").hidden = !message;
+  document.getElementById("connectionMessage").textContent = message;
+  document.getElementById("retryConnection").hidden = !retry;
+}
+
+function noticeConnectionFailure() {
+  if (state.sessionPhase === "signed-out" || document.hidden) return;
+  showConnectionNotice("Não foi possível atualizar agora. Tentando reconectar…", true);
+  clearTimeout(connectionRetryTimer);
+  connectionRetryTimer = setTimeout(resumeApp, 8000);
+}
+
+function apiForResume(path) {
+  return api(path, { cache: "no-store", signal: AbortSignal.timeout?.(60_000) });
+}
+
+async function restoreSession() {
   try {
-    const { user } = await api("/api/auth/me");
+    const { user } = await apiForResume("/api/auth/me");
+    if (!user?.id || !user.role) throw new Error("Não foi possível carregar a sessão.");
     showAuthenticated(user);
-    await refreshRoleData();
-    renderProfile();
-    renderAll();
-  } catch {
+  } catch (error) {
+    if (!sessionEnded(error)) throw error;
     showAuth();
-    const { enabled } = await api("/api/auth/owner-setup").catch(() => ({}));
-    if (enabled && !state.user) showOwnerSetup(true);
+    if (error.status !== 401) elements.loginError.textContent = error.message;
+    void apiForResume("/api/auth/owner-setup").then(({ enabled }) => {
+      if (enabled && state.sessionPhase === "signed-out") showOwnerSetup(true);
+    }).catch(() => {});
   }
 }
 
-async function refreshRoleData() {
-  if (state.user.role === "autonomous") {
-    setServicesFromPayload(await api("/api/services"));
-    renderServices();
-    startServicesPolling();
+function resumeApp() {
+  if (document.hidden || state.sessionPhase === "signed-out") return;
+  if (resumeRequest) return resumeRequest;
+  clearTimeout(connectionRetryTimer);
+  const retryButton = document.getElementById("retryConnection");
+  retryButton.disabled = true;
+  const request = (async () => {
+    if (state.sessionPhase === "checking") await restoreSession();
+    if (state.sessionPhase === "loading") {
+      const user = state.user;
+      await refreshRoleData(user);
+      if (state.user !== user) return;
+      renderProfile();
+      renderAll();
+      state.sessionPhase = "ready";
+      document.body.classList.remove("app-loading");
+      showConnectionNotice();
+    } else if (state.sessionPhase === "ready") {
+      const user = state.user;
+      if (user.role === "owner") {
+        const refreshed = await refreshOwnerRegistrations();
+        if (refreshed === null) await apiForResume("/api/auth/me");
+        if (refreshed !== false && state.user === user) showConnectionNotice();
+      } else {
+        await refreshServices();
+      }
+    }
+    if (state.sessionPhase === "ready" && !document.hidden && !state.servicesPollTimer) startServicesPolling();
+  })().catch(() => {
+    if (resumeRequest === request) noticeConnectionFailure();
+  }).finally(() => {
+    if (resumeRequest === request) {
+      resumeRequest = null;
+      retryButton.disabled = false;
+    }
+  });
+  resumeRequest = request;
+  return request;
+}
+
+function handleAppVisibility() {
+  if (document.hidden) {
+    clearTimeout(connectionRetryTimer);
+    stopServicesPolling();
     return;
   }
-  if (state.user.role === "employee") {
+  void resumeApp();
+}
+
+function checkServicesPayload(services, user) {
+  const required = ["employee", "autonomous"].includes(user.role) ? ["mine", "history"] : ["availableMechanics", "active"];
+  if (!required.every((field) => Array.isArray(services[field]))) throw new Error("Os dados de serviços ainda estão indisponíveis.");
+}
+
+async function refreshRoleData(user) {
+  if (user.role === "autonomous") {
+    const services = await apiForResume("/api/services");
+    if (state.user !== user) return;
+    checkServicesPayload(services, user);
+    setServicesFromPayload(services);
+    return;
+  }
+  if (user.role === "employee") {
     const [{ tools }, attendance, services] = await Promise.all([
-      api("/api/tools"),
-      api("/api/attendance"),
-      api("/api/services"),
+      apiForResume("/api/tools"),
+      apiForResume("/api/attendance"),
+      apiForResume("/api/services"),
     ]);
+    if (state.user !== user) return;
+    checkServicesPayload(services, user);
+    if (!Array.isArray(tools) || !Array.isArray(attendance.queue)) throw new Error("Os dados da oficina ainda estão indisponíveis.");
     state.tools = tools;
     state.mechanicTools = [];
     state.attendance = attendance;
-    state.services = {
-      availableMechanics: [],
-      active: [],
-      mine: services.mine || [],
-      history: services.history || [],
-    };
+    setServicesFromPayload(services);
     renderAttendance();
-    renderServices();
     updateNotificationButton();
     syncPushSubscriptionQuietly();
-    showSection("attendance");
-    startServicesPolling();
     return;
   }
 
-  const tvPath = state.user.organizationSlug
-    ? `/api/tv?org=${encodeURIComponent(state.user.organizationSlug)}`
+  const tvPath = user.organizationSlug
+    ? `/api/tv?org=${encodeURIComponent(user.organizationSlug)}`
     : "/api/tv";
   const [{ tools, mechanicTools = [] }, { tv }, team, attendance, services] = await Promise.all([
-    api("/api/tools"),
-    api(tvPath),
-    ["owner", "manager"].includes(state.user.role) ? api("/api/team") : Promise.resolve({ users: [], invites: [] }),
-    api("/api/attendance"),
-    api("/api/services"),
+    apiForResume("/api/tools"),
+    apiForResume(tvPath),
+    ["owner", "manager"].includes(user.role) ? apiForResume("/api/team") : Promise.resolve({ users: [], invites: [] }),
+    apiForResume("/api/attendance"),
+    apiForResume("/api/services"),
   ]);
+  if (state.user !== user) return;
+  checkServicesPayload(services, user);
+  if (!Array.isArray(tools) || !tv || !Array.isArray(team.users) || !Array.isArray(attendance.queue)) {
+    throw new Error("Os dados da oficina ainda estão indisponíveis.");
+  }
   state.tools = tools;
   state.mechanicTools = mechanicTools;
   state.tv = tv;
@@ -934,11 +1033,7 @@ async function refreshRoleData() {
   renderTvPanel();
   renderTeam();
   renderAttendance();
-  renderServices();
   updateNotificationButton();
-  if (state.user.role === "owner") showSection("team");
-  if (isOperationalRole(state.user.role)) showSection("home");
-  startServicesPolling();
 }
 
 function formatCurrency(value) {
@@ -2980,8 +3075,7 @@ async function submitProfile(event) {
       method: "PUT",
       body: JSON.stringify(profile),
     });
-    state.profile = user.profile;
-    showAuthenticated(user);
+    applyAuthenticatedUser(user);
     setProfileEditMode(false);
     renderProfile();
     renderStats();
@@ -3223,6 +3317,16 @@ function printReport() {
 }
 
 const apiUsageNumber = new Intl.NumberFormat("pt-BR");
+const lastSectionKey = "minha-oficina-last-section";
+
+function savedSectionFor(user) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(lastSectionKey));
+    if (saved?.userId === user.id && [...document.querySelectorAll(".nav-item[data-section]")]
+      .some((button) => !button.hidden && button.dataset.section === saved.section)) return saved.section;
+  } catch {}
+  return "";
+}
 
 function renderApiUsage(entries) {
   const gemini = entries.filter((item) => item.provider === "gemini");
@@ -3292,6 +3396,11 @@ async function loadApiUsage(event) {
 }
 
 function showSection(sectionName) {
+  if (state.user) {
+    try {
+      localStorage.setItem(lastSectionKey, JSON.stringify({ userId: state.user.id, section: sectionName }));
+    } catch {}
+  }
   if (sectionName === "team") updateTeamLayout();
   const titles = {
     home: "Início",
@@ -3432,15 +3541,18 @@ async function createRegistrationInvite() {
 
 async function refreshOwnerRegistrations() {
   const owner = state.user;
-  if (owner?.role !== "owner" || state.teamMode !== "list" || !elements.teamSection.classList.contains("active")) return;
+  if (owner?.role !== "owner" || state.teamMode !== "list" || !elements.teamSection.classList.contains("active")) return null;
   try {
-    const team = await api("/api/team", { cache: "no-store" });
-    if (state.user !== owner) return;
+    const team = await apiForResume("/api/team");
+    if (state.user !== owner || state.teamMode !== "list") return false;
+    if (!Array.isArray(team.users) || !Array.isArray(team.invites)) throw new Error("Equipe indisponível.");
     state.team = team.users;
     state.registrationInvites = team.invites;
     renderTeam();
-  } catch (error) {
-    showToast(error.message);
+    return true;
+  } catch {
+    if (state.user === owner) noticeConnectionFailure();
+    return false;
   }
 }
 
@@ -3549,17 +3661,32 @@ async function deleteOrganization(user) {
   }
 }
 
-async function refreshServices() {
+let servicesRefresh;
+
+function refreshServices() {
+  if (document.hidden || state.sessionPhase !== "ready") return;
+  if (servicesRefresh) return servicesRefresh;
+  const request = fetchServicesUpdate().finally(() => {
+    if (servicesRefresh === request) servicesRefresh = null;
+  });
+  servicesRefresh = request;
+  return request;
+}
+
+async function fetchServicesUpdate() {
   const user = state.user;
   if (!user || (!user.organizationId && user.role !== "autonomous")) return;
   refreshCurrentSalesPeriod();
   const previous = state.services;
   try {
     const [services, attendance] = await Promise.all([
-      api("/api/services", { cache: "no-store" }),
-      user.role === "autonomous" ? null : api("/api/attendance", { cache: "no-store" }),
+      apiForResume("/api/services"),
+      user.role === "autonomous" ? null : apiForResume("/api/attendance"),
     ]);
     if (state.user !== user || state.services !== previous) return;
+    checkServicesPayload(services, user);
+    if (attendance && !Array.isArray(attendance.queue)) throw new Error("Fila indisponível.");
+    showConnectionNotice();
     setServicesFromPayload(services);
     if (attendance && JSON.stringify(attendance) !== JSON.stringify(state.attendance)) {
       state.attendance = attendance;
@@ -3585,13 +3712,13 @@ async function refreshServices() {
     else if (newApproval) showToast("Serviço aprovado pelo cliente.");
     else if (newPending) showToast("Novo serviço recebido.");
   } catch {
-    // A próxima consulta tenta novamente sem alterar os formulários.
+    if (state.user === user) noticeConnectionFailure();
   }
 }
 
 function startServicesPolling() {
   stopServicesPolling();
-  if (!state.user || state.user.role === "owner") return;
+  if (document.hidden || !state.user || state.user.role === "owner") return;
   state.servicesPollTimer = window.setInterval(refreshServices, 15000);
 }
 
@@ -4099,9 +4226,7 @@ async function submitLogin(event) {
     elements.loginForm.reset();
     if (ownerSetup) showOwnerSetup(false);
     showAuthenticated(user);
-    await refreshRoleData();
-    renderProfile();
-    renderAll();
+    await resumeApp();
   } catch (error) {
     if (ownerSetup && error.status === 409) {
       elements.loginForm.reset();
@@ -4115,8 +4240,9 @@ async function submitLogin(event) {
 async function logout() {
   try {
     await api("/api/auth/logout", { method: "POST" });
-  } finally {
     showAuth();
+  } catch {
+    showToast("Não foi possível sair agora. Tente novamente.");
   }
 }
 
@@ -4356,11 +4482,14 @@ elements.copyInviteLinkButton.addEventListener("click", copyInviteLink);
 document.querySelector("#generateInviteLinkButton").addEventListener("click", () => {
   createRegistrationInvite().catch((error) => showToast(error.message));
 });
-window.addEventListener("focus", refreshOwnerRegistrations);
-window.addEventListener("focus", refreshServices);
-document.addEventListener("visibilitychange", refreshCurrentSalesPeriod);
+window.addEventListener("focus", resumeApp);
+window.addEventListener("online", resumeApp);
+window.addEventListener("offline", noticeConnectionFailure);
+window.addEventListener("pageshow", (event) => { if (event.persisted) void resumeApp(); });
+document.addEventListener("visibilitychange", handleAppVisibility);
+document.getElementById("retryConnection").addEventListener("click", resumeApp);
 navigator.serviceWorker?.addEventListener("message", (event) => {
-  if (event.data?.type === "refresh-services") refreshServices();
+  if (event.data?.type === "refresh-services") void resumeApp();
 });
 elements.logoutButton.addEventListener("click", logout);
 elements.installButton.addEventListener("click", installApp);

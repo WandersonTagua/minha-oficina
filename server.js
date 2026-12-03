@@ -62,7 +62,7 @@ const termsVersion = "2026-09-16.1";
 const subscriptionRetentionDays = 60;
 const registrationInviteLifetimeDays = 7;
 const accessLogRetentionDays = 183;
-const sessions = new Map();
+const sessionLifetimeSeconds = 30 * 24 * 60 * 60;
 const accountEmailAttempts = new Map();
 const loginAttempts = new Map();
 const autonomousApplicationAttempts = new Map();
@@ -127,6 +127,7 @@ function ensureStore() {
 function createEmptyStore() {
   return {
     users: [],
+    authSessions: {},
     organizations: [],
     registrationInvites: [],
     autonomousApplications: [],
@@ -1505,53 +1506,63 @@ function publicTeamUser(user, store) {
   };
 }
 
-function parseCookies(request) {
-  return Object.fromEntries(
-    String(request.headers.cookie || "")
-      .split(";")
-      .map((item) => item.trim().split("="))
-      .filter(([key, value]) => key && value)
-      .map(([key, value]) => [key, decodeURIComponent(value)]),
-  );
+function sessionDigest(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-function getSession(request) {
-  const token = parseCookies(request).session;
-  const session = token ? sessions.get(token) : null;
-  if (!session) return null;
-  if (session.expiresAt < Date.now()) {
-    sessions.delete(token);
-    return null;
+function requestSessionDigest(request) {
+  const token = /(?:^|;\s*)session=([a-f0-9]{64})(?=;|$)/.exec(request.headers.cookie || "")?.[1];
+  return token ? sessionDigest(token) : "";
+}
+
+function getSession(store, digest) {
+  const session = store.authSessions?.[digest];
+  return session?.expiresAt > Date.now() ? { digest, userId: session.userId } : null;
+}
+
+async function createSession(response, store, userId, request) {
+  const now = Date.now();
+  store.authSessions ||= {};
+  for (const [digest, session] of Object.entries(store.authSessions)) {
+    if (session.expiresAt <= now) delete store.authSessions[digest];
   }
-  session.expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 30;
-  return { token, ...session };
-}
-
-function createSession(response, userId, request) {
+  delete store.authSessions[requestSessionDigest(request)];
   const token = crypto.randomBytes(32).toString("hex");
-  sessions.set(token, {
+  store.authSessions[sessionDigest(token)] = {
     userId,
-    expiresAt: Date.now() + 1000 * 60 * 60 * 24 * 30,
-  });
+    expiresAt: now + sessionLifetimeSeconds * 1000,
+  };
+  await writeStore(store);
   const secure = request.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
   response.setHeader(
     "Set-Cookie",
-    `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure}`,
+    `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${sessionLifetimeSeconds}${secure}`,
   );
 }
 
-function clearSession(response, request) {
-  const session = getSession(request);
-  if (session) sessions.delete(session.token);
+async function clearSession(response, request) {
+  const digest = requestSessionDigest(request);
+  for (let attempt = 0; digest; attempt += 1) {
+    const store = await readStore({ strict: true });
+    if (!store.authSessions?.[digest]) break;
+    delete store.authSessions[digest];
+    try {
+      await writeStore(store);
+      break;
+    } catch (error) {
+      if (!(error instanceof StorageConflictError) || attempt >= 2) throw error;
+    }
+  }
+  const secure = request.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
   response.setHeader(
     "Set-Cookie",
-    "session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+    `session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`,
   );
 }
 
-function invalidateUserSessions(userId, exceptToken = "") {
-  for (const [token, session] of sessions.entries()) {
-    if (session.userId === userId && token !== exceptToken) sessions.delete(token);
+function invalidateUserSessions(store, userId, exceptDigest = "") {
+  for (const [digest, session] of Object.entries(store.authSessions || {})) {
+    if (session.userId === userId && digest !== exceptDigest) delete store.authSessions[digest];
   }
 }
 
@@ -1559,8 +1570,8 @@ function invalidateOrganizationSessions(store, organizationId) {
   const userIds = new Set(
     (store.users || []).filter((user) => user.organizationId === organizationId).map((user) => user.id),
   );
-  for (const [token, session] of sessions.entries()) {
-    if (userIds.has(session.userId)) sessions.delete(token);
+  for (const [digest, session] of Object.entries(store.authSessions || {})) {
+    if (userIds.has(session.userId)) delete store.authSessions[digest];
   }
 }
 
@@ -1701,20 +1712,22 @@ function readBinaryBody(request, maxBytes = 120_000_000) {
 }
 
 async function requireUser(request, response) {
-  const session = getSession(request);
+  const digest = requestSessionDigest(request);
+  const store = digest ? await readStore({ strict: true }) : null;
+  const session = store && getSession(store, digest);
   if (!session) {
-    sendJson(response, 401, { error: "Faça login para continuar." });
+    sendJson(response, 401, { code: "session_required", error: "Faça login para continuar." });
     return null;
   }
-  const store = await readStore();
   const user = store.users.find((item) => item.id === session.userId);
   if (!user) {
-    sendJson(response, 401, { error: "Sua sessão não é mais válida." });
+    sendJson(response, 401, { code: "session_required", error: "Sua sessão não é mais válida." });
     return null;
   }
   if (user.active === false) {
-    sessions.delete(session.token);
-    sendJson(response, 403, { error: "Seu acesso está desativado. Fale com o responsável pela oficina." });
+    delete store.authSessions[digest];
+    await writeStore(store);
+    sendJson(response, 403, { code: "account_disabled", error: "Seu acesso está desativado. Fale com o responsável pela oficina." });
     return null;
   }
   const organization = findOrganization(store, user.organizationId);
@@ -1722,7 +1735,8 @@ async function requireUser(request, response) {
     ? subscriptionAccessError(organization)
     : "";
   if (accessError) {
-    sessions.delete(session.token);
+    delete store.authSessions[digest];
+    await writeStore(store);
     sendJson(response, 403, { error: accessError, code: organization.subscription.status });
     return null;
   }
@@ -1898,9 +1912,8 @@ async function handleApi(request, response, pathname) {
     const user = createUser({ name, email, password, role: "owner" });
     store.users.push(user);
     recordApplicationAccess(store, user, request);
-    await writeStore(store);
+    await createSession(response, store, user.id, request);
     clearLoginAttempts(request);
-    createSession(response, user.id, request);
     sendJson(response, 201, { user: publicUser(user, store) });
     return;
   }
@@ -1997,13 +2010,13 @@ async function handleApi(request, response, pathname) {
     const message = accountEmailEnabled ? prepareAccountEmail(user, "verify") : null;
     store.users.push(user);
     if (!message) recordApplicationAccess(store, user, request);
-    await writeStore(store);
     if (message) {
+      await writeStore(store);
       sendJson(response, 201, { verificationRequired: true });
       void sendAccountEmail(message);
       return;
     }
-    createSession(response, user.id, request);
+    await createSession(response, store, user.id, request);
     sendJson(response, 201, { user: publicUser(user, store) });
     return;
   }
@@ -2054,8 +2067,7 @@ async function handleApi(request, response, pathname) {
     }
     clearLoginAttempts(request);
     recordApplicationAccess(store, user, request);
-    await writeStore(store);
-    createSession(response, user.id, request);
+    await createSession(response, store, user.id, request);
     sendJson(response, 200, { user: publicUser(user, store) });
     return;
   }
@@ -2081,7 +2093,7 @@ async function handleApi(request, response, pathname) {
       }
       const email = normalizeEmail(body.email);
       if (kind === "change") {
-        const session = getSession(request);
+        const session = getSession(store, requestSessionDigest(request));
         const owner = session && store.users.find((item) => item.id === session.userId && item.active !== false && item.role === "owner");
         if (!owner) {
           sendJson(response, 403, { error: "Entre na conta do dono para alterar o e-mail de login." });
@@ -2126,7 +2138,7 @@ async function handleApi(request, response, pathname) {
         sendJson(response, 200, { ok: true });
         return;
       }
-      const session = kind === "verify" && !email ? getSession(request) : null;
+      const session = kind === "verify" && !email ? getSession(store, requestSessionDigest(request)) : null;
       const user = store.users.find((item) => item.active !== false && (session ? item.id === session.userId : item.email === email));
       const eligible = user && (kind === "reset" ? user.emailVerifiedAddress === user.email
         : user.emailVerifiedAddress !== user.email && (session || user.emailVerificationRequired));
@@ -2168,22 +2180,24 @@ async function handleApi(request, response, pathname) {
       delete user.pendingOwnerEmail;
       delete user.accountEmailAction;
       recordAudit(store, user, "account.email_changed", { targetId: user.id });
+      invalidateUserSessions(store, user.id);
       await writeStore(store);
-      invalidateUserSessions(user.id);
       sendJson(response, 200, { ok: true, email: newEmail, previousEmail });
       return;
     }
     if (kind === "verify") user.emailVerifiedAddress = user.email;
-    else setUserPassword(user, password);
+    else {
+      setUserPassword(user, password);
+      invalidateUserSessions(store, user.id);
+    }
     delete user.accountEmailAction;
     await writeStore(store);
-    if (kind === "reset") invalidateUserSessions(user.id);
     sendJson(response, 200, { ok: true });
     return;
   }
 
   if (request.method === "POST" && pathname === "/api/auth/logout") {
-    clearSession(response, request);
+    await clearSession(response, request);
     sendJson(response, 200, { ok: true });
     return;
   }
@@ -2323,8 +2337,8 @@ async function handleApi(request, response, pathname) {
         store.autonomousApplications = (store.autonomousApplications || []).filter((application) => application.email !== account.email);
         store.push.subscriptions = store.push.subscriptions.filter((subscription) => subscription.userId !== account.id);
         recordAudit(store, context.user, "autonomous.deleted", { targetId: account.id });
+        invalidateUserSessions(store, account.id);
         await writeStore(store);
-        invalidateUserSessions(account.id);
       } else {
         const { plan, active } = body || {};
         const changingPlan = ["free", "premium"].includes(plan) && active === undefined;
@@ -2339,12 +2353,12 @@ async function handleApi(request, response, pathname) {
           if (!active) {
             delete account.accountEmailAction;
             delete account.pendingEmailChange;
+            invalidateUserSessions(store, account.id);
           }
         }
         recordAudit(store, context.user, changingPlan ? "autonomous.plan_changed" : "autonomous.access_changed",
           { targetId: account.id, ...(changingPlan ? { plan } : { active }) });
         await writeStore(store);
-        if (active === false) invalidateUserSessions(account.id);
       }
     }
     const users = store.users.filter((user) => user.role === "autonomous");
@@ -2411,8 +2425,8 @@ async function handleApi(request, response, pathname) {
       return;
     }
     setUserPassword(context.user, newPassword);
+    invalidateUserSessions(context.store, context.user.id, context.session.digest);
     await writeStore(context.store);
-    invalidateUserSessions(context.user.id, context.session.token);
     sendJson(response, 200, { ok: true });
     return;
   }
@@ -2520,8 +2534,9 @@ async function handleApi(request, response, pathname) {
       sendJson(response, 409, { error: "Já existe uma conta com este e-mail." });
       return;
     }
+    const emailChanged = target.email !== email;
     target.name = name;
-    if (target.email !== email) {
+    if (emailChanged) {
       delete target.emailVerifiedAddress;
       delete target.accountEmailAction;
     }
@@ -2539,6 +2554,7 @@ async function handleApi(request, response, pathname) {
       }
       setUserPassword(target, password);
     }
+    if (emailChanged || password || !target.active) invalidateUserSessions(context.store, target.id);
     if (isManagerEditingOwnTeam) {
       target.role = normalizeTeamRole(body.role, target.role);
       if (target.role === "manager") target.role = "reception";
@@ -3101,7 +3117,7 @@ async function handleApi(request, response, pathname) {
     const body = await readJsonBody(request);
     const store = await readStore();
     if (!store.users.some((user) => user.id === context.user.id && user.active !== false)) {
-      sendJson(response, 401, { error: "Sua sessão não é mais válida." });
+      sendJson(response, 401, { code: "session_required", error: "Sua sessão não é mais válida." });
       return;
     }
     const requestId = sanitizeText(body.requestId, 80);

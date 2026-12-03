@@ -15,14 +15,14 @@ test("uma instalação limpa cria apenas um dono com o seed desligado", async (c
   process.env.DEV_SEED_ENABLED = "false";
   process.env.OWNER_SETUP_KEY = key;
 
-  const { server } = require("../server");
+  let { server } = require("../server");
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   context.after(async () => {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  const base = `http://127.0.0.1:${server.address().port}`;
+  let base = `http://127.0.0.1:${server.address().port}`;
   const setupPath = "/api/auth/owner-setup";
   const owner = { name: "Dono de Teste", email: "dono@example.com", password: "senha-local-de-teste" };
   const post = (pathname, body) => fetch(base + pathname, {
@@ -58,6 +58,28 @@ test("uma instalação limpa cria apenas um dono com o seed desligado", async (c
   assert.equal(JSON.parse(stored).users.length, 1);
   assert.ok(!stored.includes(key));
   assert.ok(!stored.includes(owner.password));
+  const session = created.headers.get("set-cookie").split(";")[0];
+  const token = session.slice("session=".length);
+  const digest = crypto.createHash("sha256").update(token).digest("hex");
+  assert.ok(!stored.includes(token));
+  assert.ok(JSON.parse(stored).authSessions[digest]);
   assert.deepEqual(await (await fetch(base + setupPath)).json(), { enabled: false });
   assert.equal((await post("/api/auth/login", owner)).status, 200);
+
+  await new Promise((resolve) => server.close(resolve));
+  delete require.cache[require.resolve("../server")];
+  ({ server } = require("../server"));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+
+  const headers = { Cookie: session };
+  assert.equal((await fetch(base + "/api/auth/me", { headers })).status, 200);
+  assert.equal((await fetch(base + "/api/auth/me", { headers: { Cookie: `session=${digest}` } })).status, 401);
+  const backup = await fetch(base + "/api/backup/export", { headers });
+  assert.equal(backup.status, 200);
+  assert.ok(!(await backup.text()).includes(digest));
+  const logout = await fetch(base + "/api/auth/logout", { headers, method: "POST" });
+  assert.equal(logout.status, 200);
+  assert.equal((await fetch(base + "/api/auth/me", { headers })).status, 401);
+  assert.equal(JSON.parse(fs.readFileSync(dataFile, "utf8")).authSessions[digest], undefined);
 });
