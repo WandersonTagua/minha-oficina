@@ -512,6 +512,15 @@ function renderAutonomousAccounts() {
       button.addEventListener("click", () => refreshAutonomousAccounts(account.id, changes));
       actions.append(button);
     }
+    if (account.active && !account.emailVerified) {
+      const changeEmail = createElement("button", "button button-secondary", "Alterar e-mail");
+      changeEmail.type = "button";
+      changeEmail.disabled = autonomousAccountsBusy;
+      changeEmail.setAttribute("aria-label", `Alterar e-mail de ${account.name} (${account.email})`);
+      changeEmail.setAttribute("aria-haspopup", "dialog");
+      changeEmail.addEventListener("click", () => openAccountEmail("change", "", account));
+      actions.append(changeEmail);
+    }
     const remove = createElement("button", "button button-danger", "Excluir perfil");
     remove.type = "button";
     remove.disabled = autonomousAccountsBusy;
@@ -3823,9 +3832,11 @@ const rememberedLoginEmailKey = "minha-oficina-remembered-login-email";
 const accountEmailDialog = document.getElementById("accountEmailDialog");
 const accountEmailForm = document.getElementById("accountEmailForm");
 let accountEmailLinkToken = "";
+let accountEmailTargetId = "";
 
-function openAccountEmail(kind, token = "") {
+function openAccountEmail(kind, token = "", account = null) {
   accountEmailLinkToken = token;
+  accountEmailTargetId = account?.id || "";
   accountEmailForm.reset();
   accountEmailForm.dataset.kind = kind;
   const { email, password } = accountEmailForm.elements;
@@ -3836,20 +3847,23 @@ function openAccountEmail(kind, token = "") {
   email.value = token || kind === "change" ? "" : elements.loginEmail.value.trim();
   document.getElementById("accountEmailAddressLabel").textContent = kind === "change" ? "Novo e-mail" : "E-mail";
   password.autocomplete = kind === "reset" ? "new-password" : "current-password";
-  document.getElementById("accountEmailPasswordLabel").textContent = kind === "reset" ? "Nova senha" : "Senha atual da conta";
+  document.getElementById("accountEmailPasswordLabel").textContent = account
+    ? "Sua senha de dono"
+    : kind === "reset" ? "Nova senha" : "Senha atual da conta";
   const titles = {
     reset: token ? "Definir nova senha" : "Recuperar senha",
     verify: token ? "Confirmar e-mail" : "Reenviar confirmação",
-    change: token ? "Confirmar novo e-mail" : "Alterar e-mail de login",
+    change: token ? "Confirmar novo e-mail" : account ? "Alterar e-mail do perfil" : "Alterar e-mail de login",
   };
   document.getElementById("accountEmailTitle").textContent = titles[kind];
-  document.getElementById("accountEmailMessage").textContent = "";
+  document.getElementById("accountEmailMessage").textContent = account ? `Perfil de ${account.name} (${account.email}).` : "";
   accountEmailForm.querySelector("button").textContent = token ? "Confirmar" : "Enviar e-mail";
   accountEmailDialog.showModal();
 }
 
 accountEmailDialog.addEventListener("close", () => {
   accountEmailLinkToken = "";
+  accountEmailTargetId = "";
   accountEmailForm.reset();
 });
 document.getElementById("closeAccountEmail").addEventListener("click", () => accountEmailDialog.close());
@@ -3862,12 +3876,16 @@ accountEmailForm.addEventListener("submit", async (event) => {
   const button = event.submitter;
   const kind = accountEmailForm.dataset.kind;
   const token = accountEmailLinkToken;
+  const accountId = accountEmailTargetId;
   const message = document.getElementById("accountEmailMessage");
   const { email, password } = accountEmailForm.elements;
   button.disabled = true;
   try {
     const fields = token ? { kind, token, password: password.value } : { kind, email: email.value };
-    if (!token && kind === "change") fields.password = password.value;
+    if (!token && kind === "change") {
+      fields.password = password.value;
+      if (accountId) fields.accountId = accountId;
+    }
     const result = await api(`/api/auth/account-email/${token ? "complete" : "request"}`, {
       method: "POST",
       body: JSON.stringify(fields),
@@ -3892,7 +3910,9 @@ accountEmailForm.addEventListener("submit", async (event) => {
       const notices = {
         reset: "Se o e-mail estiver confirmado, você receberá o link de recuperação.",
         verify: "Se houver uma confirmação pendente, você receberá um novo link.",
-        change: "Enviamos o link ao novo endereço. Use o e-mail atual até confirmar a troca.",
+        change: accountId
+          ? "Enviamos o link ao novo endereço. Confirme com a senha atual do perfil."
+          : "Enviamos o link ao novo endereço. Use o e-mail atual até confirmar a troca.",
       };
       message.textContent = notices[kind];
     }

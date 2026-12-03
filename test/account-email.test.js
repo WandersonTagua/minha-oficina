@@ -129,4 +129,62 @@ test("confirma e-mail antes de liberar a conta e recupera senha com link de uso 
     assert.equal(user.emailVerified, true);
     assert.equal(user.profile.name, "Dono Teste");
   });
+
+  await context.test("corrige o e-mail de um perfil autônomo de teste e preserva ordens e fotos", async () => {
+    const oldEmail = "legacy@example.com";
+    const newEmail = "acesso-real@example.com";
+    const mechanicPassword = "senha-legada";
+    const mechanic = await login(oldEmail, mechanicPassword);
+    const mechanicCookie = mechanic.headers.get("set-cookie").split(";")[0];
+    const owner = await login("connect-car@example.com", "senha-do-dono");
+    const ownerCookie = owner.headers.get("set-cookie").split(";")[0];
+    const started = [];
+    const platePhoto = "data:image/jpeg;base64,AA==";
+    const dashboardPhoto = "data:image/png;base64,AA==";
+    for (const plate of ["ABC1D23", "ABC1234"]) {
+      const start = await post("/api/services/start", { plate, platePhoto, dashboardPhoto }, mechanicCookie);
+      assert.equal(start.status, 201);
+      const service = (await start.json()).mine[0];
+      started.push(service.id);
+      const finish = await post(`/api/services/${service.id}/finish`, {
+        serviceItems: [{ description: "Serviço de teste", amount: "125,00" }],
+      }, mechanicCookie);
+      assert.equal(finish.status, 200);
+    }
+    const history = async (cookie) => {
+      const response = await fetch(base + "/api/services", { headers: { Cookie: cookie } });
+      assert.equal(response.status, 200);
+      return (await response.json()).history;
+    };
+    const before = await history(mechanicCookie);
+    assert.deepEqual(before.map(({ id }) => id).sort(), started.sort());
+    assert.ok(before.every((service) => service.dashboardPhoto === dashboardPhoto && service.platePhoto === platePhoto));
+
+    const accounts = await fetch(base + "/api/mechanical-tom/users", { headers: { Cookie: ownerCookie } });
+    const verifiedAccount = (await accounts.json()).users.find((account) => account.email === email);
+    const change = (cookie, accountId) => post("/api/auth/account-email/request", {
+      kind: "change", email: newEmail, password: "senha-do-dono", accountId,
+    }, cookie, "203.0.113.12");
+    assert.equal((await change(mechanicCookie, "legacy")).status, 403);
+    assert.equal((await change(ownerCookie, verifiedAccount.id)).status, 409);
+    assert.equal((await change(ownerCookie, "legacy")).status, 200);
+    assert.deepEqual(messages.at(-1).to, [newEmail]);
+    assert.deepEqual(await history(mechanicCookie), before);
+    const token = tokenFrom(messages.at(-1), "change");
+    const confirm = (password) => post("/api/auth/account-email/complete", {
+      kind: "change", token, password,
+    }, "", "203.0.113.13");
+    assert.equal((await confirm("senha-do-dono")).status, 400);
+    assert.equal((await confirm(mechanicPassword)).status, 200);
+    assert.equal((await confirm(mechanicPassword)).status, 400);
+    assert.equal((await fetch(base + "/api/auth/me", { headers: { Cookie: mechanicCookie } })).status, 401);
+    assert.equal((await fetch(base + "/api/auth/me", { headers: { Cookie: ownerCookie } })).status, 200);
+    assert.equal((await login(oldEmail, mechanicPassword)).status, 401);
+    const updated = await login(newEmail, mechanicPassword);
+    assert.equal(updated.status, 200);
+    const { user } = await updated.json();
+    assert.equal(user.id, "legacy");
+    assert.equal(user.emailVerified, true);
+    assert.deepEqual(await history(updated.headers.get("set-cookie").split(";")[0]), before);
+  });
 });

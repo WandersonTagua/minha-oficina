@@ -950,7 +950,7 @@ function prepareAccountEmail(user, kind, recipient = user.email) {
   const action = {
     kind, email: user.email, digest: accountEmailDigest(token), issuedAt: now, expiresAt: now + minutes * 60_000,
   };
-  if (kind === "change") user.pendingOwnerEmail = { ...action, newEmail: recipient };
+  if (kind === "change") user.pendingEmailChange = { ...action, newEmail: recipient };
   else user.accountEmailAction = action;
   const url = new URL("/", accountEmailOrigin);
   url.hash = new URLSearchParams({ account: kind, token }).toString();
@@ -984,6 +984,14 @@ function accountEmailInUse(store, email) {
     || (store.autonomousApplications || []).some((application) => application.email === email);
 }
 
+function pendingAccountEmailChange(user) {
+  return user.pendingEmailChange || user.pendingOwnerEmail;
+}
+
+function canConfirmAccountEmailChange(user) {
+  return user.role === "owner" || (user.role === "autonomous" && user.emailVerifiedAddress !== user.email);
+}
+
 function isOperationalRole(role) {
   return ["manager", "reception"].includes(role);
 }
@@ -1009,6 +1017,7 @@ function setUserPassword(user, password) {
   user.passwordSalt = passwordData.salt;
   user.passwordHash = passwordData.hash;
   delete user.accountEmailAction;
+  delete user.pendingEmailChange;
   delete user.pendingOwnerEmail;
 }
 
@@ -1999,7 +2008,19 @@ async function handleApi(request, response, pathname) {
           sendJson(response, 401, { error: "A senha atual está incorreta." });
           return;
         }
-        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === owner.email) {
+        const accountId = typeof body.accountId === "string" ? body.accountId : "";
+        const account = accountId
+          ? store.users.find((item) => item.id === accountId && item.role === "autonomous" && item.active !== false)
+          : owner;
+        if (!account) {
+          sendJson(response, 404, { error: "Perfil autônomo ativo não encontrado." });
+          return;
+        }
+        if (!canConfirmAccountEmailChange(account)) {
+          sendJson(response, 409, { error: "A troca pelo painel do dono está disponível para perfis com e-mail não confirmado." });
+          return;
+        }
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === account.email) {
           sendJson(response, 400, { error: "Informe um endereço de e-mail válido e diferente do atual." });
           return;
         }
@@ -2007,11 +2028,12 @@ async function handleApi(request, response, pathname) {
           sendJson(response, 409, { error: "Este e-mail já está vinculado a uma conta ou solicitação." });
           return;
         }
-        if (owner.pendingOwnerEmail?.issuedAt > Date.now() - 60_000) {
+        if (pendingAccountEmailChange(account)?.issuedAt > Date.now() - 60_000) {
           sendJson(response, 429, { error: "Aguarde um minuto antes de solicitar outro link." });
           return;
         }
-        const message = prepareAccountEmail(owner, kind, email);
+        const message = prepareAccountEmail(account, kind, email);
+        if (accountId) recordAudit(store, owner, "autonomous.email_change_requested", { targetId: account.id });
         await writeStore(store);
         if (!await sendAccountEmail(message)) {
           sendJson(response, 502, { error: "Não foi possível confirmar o envio. Aguarde um minuto e tente novamente." });
@@ -2037,8 +2059,8 @@ async function handleApi(request, response, pathname) {
     const password = typeof body.password === "string" ? body.password : "";
     const digest = /^[A-Za-z0-9_-]{43}$/.test(token) ? accountEmailDigest(token) : null;
     const user = digest && store.users.find((item) => {
-      if (item.active === false || (kind === "change" && item.role !== "owner")) return false;
-      const action = kind === "change" ? item.pendingOwnerEmail : item.accountEmailAction;
+      if (item.active === false || (kind === "change" && !canConfirmAccountEmailChange(item))) return false;
+      const action = kind === "change" ? pendingAccountEmailChange(item) : item.accountEmailAction;
       return action?.digest === digest && action.kind === kind && action.email === item.email && action.expiresAt > Date.now();
     });
     if (!user || (kind === "reset" && user.emailVerifiedAddress !== user.email)) {
@@ -2050,7 +2072,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     if (kind === "change") {
-      const { newEmail } = user.pendingOwnerEmail;
+      const { newEmail } = pendingAccountEmailChange(user);
       if (accountEmailInUse(store, newEmail)) {
         sendJson(response, 409, { error: "Este e-mail já está vinculado a uma conta ou solicitação." });
         return;
@@ -2058,6 +2080,7 @@ async function handleApi(request, response, pathname) {
       const previousEmail = user.email;
       user.email = newEmail;
       user.emailVerifiedAddress = newEmail;
+      delete user.pendingEmailChange;
       delete user.pendingOwnerEmail;
       delete user.accountEmailAction;
       recordAudit(store, user, "account.email_changed", { targetId: user.id });
@@ -2203,7 +2226,10 @@ async function handleApi(request, response, pathname) {
         if (changingPlan) account.autonomousPlan = plan;
         if (changingAccess) {
           account.active = active;
-          if (!active) delete account.accountEmailAction;
+          if (!active) {
+            delete account.accountEmailAction;
+            delete account.pendingEmailChange;
+          }
         }
         recordAudit(store, context.user, changingPlan ? "autonomous.plan_changed" : "autonomous.access_changed",
           { targetId: account.id, ...(changingPlan ? { plan } : { active }) });
