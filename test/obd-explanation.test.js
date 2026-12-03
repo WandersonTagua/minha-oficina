@@ -17,10 +17,13 @@ test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a res
     calls.push({ url, options });
     if (calls.length === 1) return Promise.resolve(new Response("falha temporária do provedor", { status: 503 }));
     if (calls.length > 2) return Promise.resolve(new Response("limite interno do provedor", { status: 429 }));
-    return Promise.resolve(Response.json({ candidates: [{
-      finishReason: "STOP",
-      content: { parts: [{ text: "Texto interno", thought: true }, { text: JSON.stringify(explanation) }] },
-    }] }));
+    return Promise.resolve(Response.json({
+      usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 58, thoughtsTokenCount: 10, totalTokenCount: 188 },
+      candidates: [{
+        finishReason: "STOP",
+        content: { parts: [{ text: "Texto interno", thought: true }, { text: JSON.stringify(explanation) }] },
+      }],
+    }));
   });
 
   const { createEmptyStore, hashPassword } = require("../server");
@@ -51,6 +54,12 @@ test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a res
   const lookup = (body, cookie) => post("/api/obd/explain", body, cookie);
   const owner = await login("owner");
   const autonomous = await login("autonomous");
+  const usage = (cookie, month = "") => fetch(`http://127.0.0.1:${server.address().port}/api/admin/api-usage${month}`, {
+    headers: cookie ? { Cookie: cookie } : {},
+  });
+  assert.equal((await usage()).status, 401);
+  assert.equal((await usage(autonomous)).status, 403);
+  assert.equal((await usage(owner, "?month=2026-13")).status, 400);
   assert.equal((await lookup({ code: "P0300" })).status, 401);
   assert.equal((await lookup({ code: "P0300" }, owner)).status, 403);
   assert.equal((await lookup({ code: "ABC1D23" }, autonomous)).status, 400);
@@ -83,6 +92,23 @@ test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a res
   assert.equal((await lookup({ code: "P0300" }, autonomous)).status, 200);
   assert.equal(calls.length, 3);
 
+  const currentUsage = await usage(owner);
+  assert.equal(currentUsage.status, 200);
+  const { month, entries } = await currentUsage.json();
+  assert.match(month, /^\d{4}-\d{2}$/);
+  const primary = entries.find((item) => item.model === "gemini-3.1-flash-lite");
+  assert.equal(primary.outcome, "error");
+  assert.equal(primary.count, 2);
+  assert.equal(primary.reported, 0);
+  const fallback = entries.find((item) => item.model === "gemini-3.5-flash-lite");
+  assert.deepEqual(fallback, {
+    provider: "gemini", model: "gemini-3.5-flash-lite", outcome: "success", count: 1,
+    inputTokens: 120, outputTokens: 58, thinkingTokens: 10, totalTokens: 188, reported: 1,
+  });
+  assert.equal(entries.find((item) => item.outcome === "cache").count, 2);
+  assert.equal((await (await usage(owner, "?month=2000-01")).json()).entries.length, 0);
+  assert.doesNotMatch(JSON.stringify(entries), /P0300|ABC1D23|chave-de-teste/);
+
   const persisted = JSON.parse(fs.readFileSync(`${process.env.DATA_FILE}.obd.json`, "utf8"));
   assert.deepEqual(persisted, { P0300: { code: "P0300", ...explanation } });
 
@@ -99,4 +125,7 @@ test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a res
   assert.deepEqual(await saved.json(), { code: "P0300", ...explanation });
   assert.equal((await lookup({ code: "P0420" }, newSession)).status, 503);
   assert.equal(calls.length, 3);
+  const persistedUsage = await (await usage(await login("owner"))).json();
+  assert.equal(persistedUsage.entries.find((item) => item.outcome === "cache").count, 3);
+  assert.equal(persistedUsage.entries.find((item) => item.outcome === "success").totalTokens, 188);
 });

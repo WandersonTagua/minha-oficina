@@ -153,4 +153,16 @@ test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homo
   assert.equal((await lookup("ABC7D89")).vehicle.model, "Modelo Bruto");
   assert.equal((await lookup("ABC2D34", employeeCookie)).homolog, true);
   assert.equal(callCount("ABC2D34"), 2);
+
+  const report = await fetch(base + "/api/admin/api-usage", { headers: { Cookie: cookie } });
+  assert.equal(report.status, 200);
+  const { entries } = await report.json();
+  const apiBrasil = entries.filter((entry) => entry.provider === "apibrasil");
+  const count = (outcome) => apiBrasil.find((entry) => entry.outcome === outcome).count;
+  assert.equal(apiBrasil.filter((entry) => entry.outcome !== "cache").reduce((sum, entry) => sum + entry.count, 0), calls.length);
+  assert.equal(count("error"), 2);
+  assert.equal(count("no_data"), 1);
+  assert.equal(count("homologation"), 2);
+  assert.ok(count("cache") > 0);
+  assert.doesNotMatch(JSON.stringify(apiBrasil), /ABC1D23|credencial-ficticia/);
 });

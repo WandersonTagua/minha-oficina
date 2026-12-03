@@ -242,6 +242,10 @@ async function api(path, options = {}) {
 
 function showAuth() {
   state.user = null;
+  document.getElementById("apiUsageResults").hidden = true;
+  for (const id of ["geminiUsageMetrics", "geminiUsageModels", "vehicleUsageMetrics"]) {
+    document.getElementById(id).replaceChildren();
+  }
   autonomousAccounts = [];
   document.getElementById("autonomousUsersList").replaceChildren();
   document.getElementById("autonomousUsersStatus").textContent = "";
@@ -1233,7 +1237,7 @@ function setupRoleUi() {
       ? ["home", "inventory", "profile", "tv", "team", "security"]
       : ["home", "inventory", "profile", "tv", "security"];
     const employeeSections = ["inventory", "attendance", "serviceHistory", "autonomousSales", "security"];
-    const ownerSections = ["team", "security", "mechanicalTom"];
+    const ownerSections = ["team", "security", "mechanicalTom", "apiUsage"];
     const visible =
       (role === "owner" && ownerSections.includes(section)) ||
       (isOperationalRole(role) && managerSections.includes(section)) ||
@@ -3218,6 +3222,75 @@ function printReport() {
   window.print();
 }
 
+const apiUsageNumber = new Intl.NumberFormat("pt-BR");
+
+function renderApiUsage(entries) {
+  const gemini = entries.filter((item) => item.provider === "gemini");
+  const vehicles = entries.filter((item) => item.provider === "apibrasil");
+  const sum = (items, field = "count") => items.reduce((total, item) => total + item[field], 0);
+  const outcome = (items, status) => sum(items.filter((item) => item.outcome === status));
+  const geminiCalls = gemini.filter((item) => item.outcome !== "cache");
+  const modelList = document.getElementById("geminiUsageModels");
+  const models = [...new Set(geminiCalls.map((item) => item.model))].sort();
+  modelList.replaceChildren(...models.map((model) => {
+    const rows = geminiCalls.filter((item) => item.model === model);
+    const row = createElement("li");
+    row.append(createElement("strong", "", model), createElement("span", "",
+      `${apiUsageNumber.format(sum(rows))} chamadas · ${apiUsageNumber.format(sum(rows, "totalTokens"))} tokens`));
+    return row;
+  }));
+  modelList.hidden = !models.length;
+
+  const metrics = {
+    geminiUsageMetrics: [
+      ["Total de tokens", sum(gemini, "totalTokens")], ["Tokens de entrada", sum(gemini, "inputTokens")],
+      ["Tokens de saída", sum(gemini, "outputTokens")], ["Tokens de raciocínio", sum(gemini, "thinkingTokens")],
+      ["Chamadas ao Google", sum(geminiCalls)], ["Chamadas com contagem", sum(geminiCalls, "reported")],
+      ["Falhas", outcome(gemini, "error")], ["Respostas reaproveitadas", outcome(gemini, "cache")],
+    ],
+    vehicleUsageMetrics: [
+      ["Chamadas à APIBrasil", sum(vehicles.filter((item) => item.outcome !== "cache"))], ["Fichas reaproveitadas", outcome(vehicles, "cache")],
+      ["Fichas recebidas", outcome(vehicles, "success")], ["Sem resultado", outcome(vehicles, "no_data")],
+      ["Falhas", outcome(vehicles, "error")], ["Respostas de homologação", outcome(vehicles, "homologation")],
+    ],
+  };
+  for (const [id, values] of Object.entries(metrics)) {
+    document.getElementById(id).replaceChildren(...values.map(([label, value]) => {
+      const metric = createElement("div");
+      metric.append(createElement("dt", "", label), createElement("dd", "", apiUsageNumber.format(value)));
+      return metric;
+    }));
+  }
+}
+
+async function loadApiUsage(event) {
+  event.preventDefault();
+  const owner = state.user;
+  if (owner?.role !== "owner") return;
+  const form = event.currentTarget;
+  const month = form.elements.month.value;
+  const button = form.querySelector("button[type=submit]");
+  if (button.disabled) return;
+  const results = document.getElementById("apiUsageResults");
+  const status = document.getElementById("apiUsageStatus");
+  button.disabled = true;
+  form.elements.month.readOnly = true;
+  results.hidden = true;
+  status.textContent = "Carregando uso de APIs…";
+  try {
+    const { entries } = await api(`/api/admin/api-usage?month=${encodeURIComponent(month)}`);
+    if (state.user !== owner) return;
+    renderApiUsage(entries);
+    status.textContent = entries.length ? "Uso atualizado." : "Sem uso registrado neste mês.";
+    results.hidden = false;
+  } catch (error) {
+    if (state.user === owner) status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    form.elements.month.readOnly = false;
+  }
+}
+
 function showSection(sectionName) {
   if (sectionName === "team") updateTeamLayout();
   const titles = {
@@ -3233,6 +3306,7 @@ function showSection(sectionName) {
     autonomousSales: "Serviços vendidos",
     mechanicalTom: "Mecânico Autônomo",
     vehicleLookup: "Consulta Placa",
+    apiUsage: "Uso de APIs",
     security: "Segurança e dados",
   };
   elements.homeSection.classList.toggle("active", sectionName === "home");
@@ -3243,6 +3317,13 @@ function showSection(sectionName) {
   elements.attendanceSection.classList.toggle("active", sectionName === "attendance");
   elements.serviceHistorySection.classList.toggle("active", sectionName === "serviceHistory");
   document.getElementById("vehicleLookupSection").classList.toggle("active", sectionName === "vehicleLookup");
+  const showApiUsage = sectionName === "apiUsage" && state.user?.role === "owner";
+  document.getElementById("apiUsageSection").classList.toggle("active", showApiUsage);
+  if (showApiUsage) {
+    const form = document.getElementById("apiUsageForm");
+    if (!form.elements.month.value) form.elements.month.value = currentSalesPeriod().to.slice(0, 7);
+    form.requestSubmit();
+  }
   const salesSection = document.querySelector("#autonomousSalesSection");
   salesSection.classList.toggle("active", sectionName === "autonomousSales");
   if (sectionName === "autonomousSales" && ["autonomous", "employee"].includes(state.user?.role)) {
@@ -4264,6 +4345,7 @@ document.querySelector("#autonomousApplicationForm").addEventListener("submit", 
 document.querySelector("#openAutonomousService").addEventListener("click", toggleAutonomousServiceForm);
 document.querySelector("#autonomousHistoryPlate").addEventListener("input", renderServiceHistory);
 document.querySelector("#autonomousSalesForm").addEventListener("submit", searchAutonomousSales);
+document.getElementById("apiUsageForm").addEventListener("submit", loadApiUsage);
 document.getElementById("garageSalesFilter").addEventListener("click", (event) => {
   const expanded = event.currentTarget.getAttribute("aria-expanded") === "true";
   setGarageSalesFilter(!expanded);

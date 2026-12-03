@@ -135,6 +135,16 @@ No Render com `STORAGE_BACKEND=postgres`, as explicações sobrevivem a reiníci
 e deploys. No modo local `file`, ficam em um arquivo ao lado de `DATA_FILE`.
 Consultas a códigos novos têm limite de frequência para poupar a cota do projeto.
 
+### Uso de APIs
+
+No menu **Uso de APIs**, o dono acompanha por mês as chamadas ao Gemini, os
+tokens informados em `usageMetadata` e as respostas OBD2 reaproveitadas. A APIBrasil
+mostra as chamadas de placa, os resultados e o reaproveitamento de fichas pelo
+Minha Oficina. O saldo e os valores efetivamente cobrados ficam no painel da
+APIBrasil. A contagem começa quando esta versão entra em operação e usa o fuso
+`America/Sao_Paulo`. Os totais são agregados por mês, provedor, modelo e resultado,
+sem gravar placas, códigos consultados ou credenciais nesse painel.
+
 ### Notificações estáveis
 
 Gere um par de chaves uma única vez:

@@ -2,6 +2,8 @@ data/store.json
 data/store.json.tmp
 data/store.json.obd.json
 data/store.json.obd.json.tmp
+data/store.json.api-usage.json
+data/store.json.api-usage.json.tmp
 data/media/
 node_modules/
 .env

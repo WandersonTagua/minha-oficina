@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=86" />
+    <link rel="stylesheet" href="/styles.css?v=87" />
   </head>
   <body class="auth-pending">
     <section class="auth-screen" id="authScreen">
@@ -244,6 +244,10 @@
           <button class="nav-item" data-section="autonomousSales" hidden>
             <span class="nav-icon" aria-hidden="true">$</span>
             Serviços vendidos
+          </button>
+          <button class="nav-item" type="button" data-section="apiUsage" data-owner-only hidden>
+            <span class="nav-icon" aria-hidden="true">▥</span>
+            Uso de APIs
           </button>
           <button class="nav-item" data-section="security">
             <span class="nav-icon">◆</span>
@@ -613,6 +617,32 @@
                 <button class="button button-primary" type="submit">Salvar painel TV</button>
               </div>
             </form>
+          </div>
+        </section>
+
+        <section class="page-section" id="apiUsageSection" aria-labelledby="apiUsageTitle">
+          <div class="profile-layout api-usage-layout">
+            <div class="section-intro">
+              <h2 id="apiUsageTitle">Uso de APIs</h2>
+              <p>Dados do Minha Oficina a partir da ativação deste painel.</p>
+            </div>
+            <form class="api-usage-filter" id="apiUsageForm">
+              <label class="field"><span>Mês de referência</span><input name="month" type="month" required /></label>
+              <button class="button button-primary" type="submit">Atualizar</button>
+            </form>
+            <p class="api-usage-status" id="apiUsageStatus" role="status"></p>
+            <div class="api-usage-cards" id="apiUsageResults" hidden>
+              <article class="profile-form card">
+                <div class="tv-form-header"><div><h3>Gemini</h3><p>Tokens informados pelo Google na consulta OBD2.</p></div></div>
+                <dl class="api-usage-metrics" id="geminiUsageMetrics"></dl>
+                <ul class="api-usage-models" id="geminiUsageModels" aria-label="Uso por modelo Gemini" hidden></ul>
+              </article>
+              <article class="profile-form card">
+                <div class="tv-form-header"><div><h3>APIBrasil</h3><p>Consultas de placa feitas pelo Minha Oficina.</p></div></div>
+                <dl class="api-usage-metrics" id="vehicleUsageMetrics"></dl>
+                <p class="api-usage-footnote">Consulte o <a href="https://app.apibrasil.io" target="_blank" rel="noopener">painel da APIBrasil</a> para ver o saldo e os valores cobrados.</p>
+              </article>
+            </div>
           </div>
         </section>
 
@@ -1151,6 +1181,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=86"></script>
+    <script src="/app.js?v=87"></script>
   </body>
 </html>

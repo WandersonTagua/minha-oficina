@@ -20,12 +20,13 @@ const postgresStorage = storageBackend === "postgres"
   ? createPostgresStorage(process.env.DATABASE_URL, createEmptyStore)
   : null;
 const obdFile = `${dataFile}.obd.json`;
+const apiUsageFile = `${dataFile}.api-usage.json`;
 const obdStorage = postgresStorage || {
   readObdExplanation(code) {
-    return readObdFile()[code];
+    return readOptionalJsonFile(obdFile)[code];
   },
   saveObdExplanation(code, explanation) {
-    const explanations = readObdFile();
+    const explanations = readOptionalJsonFile(obdFile);
     if (explanations[code]) return explanations[code];
     explanations[code] = explanation;
     try {
@@ -49,8 +50,10 @@ const devSeedEnabled = /^(1|true|yes|on)$/i.test(String(process.env.DEV_SEED_ENA
 const vapidSubject = process.env.VAPID_SUBJECT || "mailto:cgerenciador@gmail.com";
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || "";
 const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY || "";
-const vehicleApiProvider = String(process.env.VEHICLE_API_PROVIDER || "").trim().toLocaleLowerCase("pt-BR");
 const vehicleApiUrl = process.env.VEHICLE_API_URL || "";
+const vehicleApiProvider = String(process.env.VEHICLE_API_PROVIDER || "").trim().toLocaleLowerCase("pt-BR")
+  || (vehicleApiUrl.includes("apibrasil") ? "apibrasil" : "generic");
+const usesApiBrasil = ["apibrasil", "apibrasil-agrupados"].includes(vehicleApiProvider);
 const vehicleApiKey = process.env.VEHICLE_API_KEY || "";
 const vehicleApiType = process.env.VEHICLE_API_TYPE || "";
 const vehicleApiHomolog = process.env.VEHICLE_API_HOMOLOG !== "false";
@@ -326,12 +329,49 @@ function writeJsonFile(file, value) {
   fs.renameSync(temporaryFile, file);
 }
 
-function readObdFile() {
+function readOptionalJsonFile(file) {
   try {
-    return JSON.parse(fs.readFileSync(obdFile, "utf8"));
+    return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch (error) {
     if (error.code === "ENOENT") return {};
     throw new StorageUnavailableError(error.code);
+  }
+}
+
+function apiUsageMonth(at = new Date()) {
+  return salesDateFormatter.format(at).slice(0, 7);
+}
+
+function tokenUsageCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+async function recordApiUsage({ provider, model = "", outcome, at = new Date(), usage }) {
+  const month = apiUsageMonth(at);
+  const inputTokens = tokenUsageCount(usage?.promptTokenCount);
+  const outputTokens = tokenUsageCount(usage?.candidatesTokenCount);
+  const thinkingTokens = tokenUsageCount(usage?.thoughtsTokenCount);
+  const totalTokens = tokenUsageCount(usage?.totalTokenCount);
+  const reported = Number(Number.isSafeInteger(usage?.totalTokenCount) && usage.totalTokenCount >= 0);
+  const next = { provider, model, outcome, count: 1, inputTokens, outputTokens, thinkingTokens, totalTokens, reported };
+  try {
+    if (postgresStorage) {
+      await postgresStorage.recordApiUsage(month, next);
+      return;
+    }
+    const store = readOptionalJsonFile(apiUsageFile);
+    const entries = store[month] ||= [];
+    const prior = entries.find((entry) => entry.provider === provider && entry.model === model && entry.outcome === outcome);
+    if (prior) {
+      for (const field of ["count", "inputTokens", "outputTokens", "thinkingTokens", "totalTokens", "reported"]) {
+        prior[field] += next[field];
+      }
+    } else {
+      entries.push(next);
+    }
+    writeJsonFile(apiUsageFile, store);
+  } catch (error) {
+    console.warn("Uso de APIs: falha ao registrar", provider, error instanceof StorageUnavailableError ? error.code || "armazenamento" : "arquivo");
   }
 }
 
@@ -634,10 +674,11 @@ function groupedVehicleFromDetails(plate, details) {
 }
 
 async function lookupSharedVehicle(plate, store) {
+  let apiUsage;
   const consult = async (snapshot) => {
     const previous = snapshot.vehicles.find((vehicle) => vehicle.plate === plate && vehicle.technicalDetails);
     if (previous) return { vehicle: groupedVehicleFromDetails(plate, previous.technicalDetails), cached: true };
-    return lookupVehicleFromApi(plate);
+    return lookupVehicleFromApi(plate, (entry) => { apiUsage = entry; });
   };
   const pending = vehicleLookupsInProgress.get(plate);
   if (pending) {
@@ -662,6 +703,7 @@ async function lookupSharedVehicle(plate, store) {
     return await operation;
   } finally {
     vehicleLookupsInProgress.delete(plate);
+    if (apiUsage) await recordApiUsage(apiUsage);
   }
 }
 
@@ -692,8 +734,8 @@ function vehicleAuthorizationHeader() {
   };
 }
 
-async function lookupVehicleFromApi(plate) {
-  const provider = vehicleApiProvider || (vehicleApiUrl.includes("apibrasil") ? "apibrasil" : "generic");
+async function lookupVehicleFromApi(plate, reportUsage) {
+  const provider = vehicleApiProvider;
   const grouped = provider === "apibrasil-agrupados";
   const endpoint = vehicleApiUrl || (grouped ? groupedVehicleApiUrl : "");
   if (!endpoint || (grouped && !vehicleApiKey.trim())) return { lookupStatus: "not_configured" };
@@ -716,6 +758,17 @@ async function lookupVehicleFromApi(plate) {
     if (headers.Authorization) options.headers.Authorization = headers.Authorization;
     options.body = JSON.stringify(body);
   }
+  const at = new Date();
+  const result = await requestVehicleFromApi(url, options, { grouped, provider, plate });
+  if (usesApiBrasil) {
+    const outcome = result.homolog ? "homologation" : result.vehicle ? "success"
+      : result.lookupStatus === "not_found" ? "no_data" : "error";
+    reportUsage({ provider: "apibrasil", outcome, at });
+  }
+  return result;
+}
+
+async function requestVehicleFromApi(url, options, { grouped, provider, plate }) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), grouped ? 12000 : 8000);
   try {
@@ -2157,8 +2210,23 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const body = await readJsonBody(request);
-    const result = await explainObdCode(body?.code, context.user.id, obdStorage);
+    const result = await explainObdCode(body?.code, context.user.id, obdStorage, recordApiUsage);
     sendJson(response, result.status, result.body);
+    return;
+  }
+
+  if (request.method === "GET" && pathname === "/api/admin/api-usage") {
+    if (context.user.role !== "owner") {
+      sendJson(response, 403, { error: "Acesso restrito ao dono do aplicativo." });
+      return;
+    }
+    const month = new URL(request.url, `http://${request.headers.host}`).searchParams.get("month") || apiUsageMonth();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      sendJson(response, 400, { error: "Selecione um mês válido." });
+      return;
+    }
+    const entries = postgresStorage ? await postgresStorage.readApiUsage(month) : readOptionalJsonFile(apiUsageFile)[month] || [];
+    sendJson(response, 200, { month, entries });
     return;
   }
 
@@ -2961,6 +3029,9 @@ async function handleApi(request, response, pathname) {
     const scope = context.user.role === "autonomous" ? context.user.id : "";
     const existing = findVehicle(context.store, plate, scope);
     if (existing && (vehicleApiProvider !== "apibrasil-agrupados" || existing.technicalDetails)) {
+      if (usesApiBrasil && (existing.technicalDetails || existing.source === "apibrasil")) {
+        await recordApiUsage({ provider: "apibrasil", outcome: "cache" });
+      }
       sendJson(response, 200, { found: true, source: "local", vehicle: withLookupVehicleModel(existing) });
       return;
     }
@@ -2971,6 +3042,7 @@ async function handleApi(request, response, pathname) {
         return;
       }
       const vehicle = await saveVehicleLookupForScope(plate, apiVehicle, scope);
+      if (cached && usesApiBrasil) await recordApiUsage({ provider: "apibrasil", outcome: "cache" });
       sendJson(response, 200, { found: true, source: cached ? "local" : vehicle.source || "api", vehicle });
       return;
     }

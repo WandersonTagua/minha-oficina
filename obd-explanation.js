@@ -26,7 +26,7 @@ function cleanList(value) {
     .slice(0, 3).map((item) => item.trim().slice(0, 300));
 }
 
-async function requestGemini(code, model) {
+async function requestGemini(code, model, reportUsage) {
   const unavailable = { status: 502, body: { error: "Não foi possível concluir a consulta à Minha Oficina AI. Tente novamente." } };
   const temporary = {
     status: 503,
@@ -68,6 +68,7 @@ async function requestGemini(code, model) {
 
   try {
     const data = await response.json();
+    reportUsage(data?.usageMetadata);
     const candidate = data.candidates?.[0];
     if (candidate?.finishReason !== "STOP") {
       const reason = candidate?.finishReason;
@@ -98,16 +99,26 @@ async function requestGemini(code, model) {
   }
 }
 
-async function askGemini(code) {
-  const result = await requestGemini(code, primaryGeminiModel);
+async function askGemini(code, recordUsage) {
+  const attempt = async (model) => {
+    const at = new Date();
+    let usage;
+    const result = await requestGemini(code, model, (metadata) => { usage = metadata; });
+    await recordUsage({ provider: "gemini", model, outcome: result.status === 200 ? "success" : "error", at, usage });
+    return result;
+  };
+  const result = await attempt(primaryGeminiModel);
   if (!result.retryable) return result;
   await wait(900 + Math.floor(Math.random() * 300));
-  return requestGemini(code, fallbackGeminiModel);
+  return attempt(fallbackGeminiModel);
 }
 
-async function loadExplanation(code, userId, storage) {
+async function loadExplanation(code, userId, storage, recordUsage) {
   const existing = await storage.readObdExplanation(code);
-  if (existing) return { status: 200, body: existing };
+  if (existing) {
+    await recordUsage({ provider: "gemini", outcome: "cache" });
+    return { status: 200, body: existing };
+  }
   if (!geminiApiKey) {
     return { status: 503, body: { error: "A consulta OBD2 ainda não foi configurada neste ambiente." } };
   }
@@ -118,20 +129,24 @@ async function loadExplanation(code, userId, storage) {
     return { status: 429, body: { error: "Muitas consultas OBD2. Aguarde um minuto e tente novamente." } };
   }
   recentRequests.push({ userId, at: now });
-  const result = await askGemini(code);
+  const result = await askGemini(code, recordUsage);
   if (result.status !== 200) return result;
   return { status: 200, body: await storage.saveObdExplanation(code, result.body) };
 }
 
-async function explainObdCode(value, userId, storage) {
+async function explainObdCode(value, userId, storage, recordUsage) {
   const code = typeof value === "string" ? value.trim().toUpperCase() : "";
   if (!/^[PBCU][0-3][0-9A-F]{3}$/.test(code)) {
     return { status: 400, body: { error: "Digite um código OBD2 de 5 caracteres, como P0300." } };
   }
 
   const pending = pendingExplanations.get(code);
-  if (pending) return pending;
-  const result = loadExplanation(code, userId, storage);
+  if (pending) {
+    const result = await pending;
+    if (result.status === 200) await recordUsage({ provider: "gemini", outcome: "cache" });
+    return result;
+  }
+  const result = loadExplanation(code, userId, storage, recordUsage);
   pendingExplanations.set(code, result);
   try {
     return await result;

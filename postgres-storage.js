@@ -72,10 +72,24 @@ function createPostgresStorage(connectionString, createEmptyStore) {
             code text PRIMARY KEY,
             payload jsonb NOT NULL
           );
+          CREATE TABLE IF NOT EXISTS minha_oficina_dev.api_usage_monthly (
+            month text NOT NULL,
+            provider text NOT NULL,
+            model text NOT NULL,
+            outcome text NOT NULL,
+            count bigint NOT NULL,
+            input_tokens bigint NOT NULL,
+            output_tokens bigint NOT NULL,
+            thinking_tokens bigint NOT NULL,
+            total_tokens bigint NOT NULL,
+            reported bigint NOT NULL,
+            PRIMARY KEY (month, provider, model, outcome)
+          );
           ALTER TABLE minha_oficina_dev.app_state ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.media ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.vehicle_lookup ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.obd_explanations ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE minha_oficina_dev.api_usage_monthly ENABLE ROW LEVEL SECURITY;
         `);
         await client.query(
           "INSERT INTO minha_oficina_dev.app_state (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
@@ -173,6 +187,34 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         );
         return existing.payload;
       });
+    },
+    async recordApiUsage(month, entry) {
+      await initialize();
+      await run(() => pool.query(`
+        INSERT INTO minha_oficina_dev.api_usage_monthly AS usage
+          (month, provider, model, outcome, count, input_tokens, output_tokens, thinking_tokens, total_tokens, reported)
+        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9)
+        ON CONFLICT (month, provider, model, outcome) DO UPDATE SET
+          count = usage.count + 1,
+          input_tokens = usage.input_tokens + EXCLUDED.input_tokens,
+          output_tokens = usage.output_tokens + EXCLUDED.output_tokens,
+          thinking_tokens = usage.thinking_tokens + EXCLUDED.thinking_tokens,
+          total_tokens = usage.total_tokens + EXCLUDED.total_tokens,
+          reported = usage.reported + EXCLUDED.reported
+      `, [month, entry.provider, entry.model, entry.outcome, entry.inputTokens, entry.outputTokens,
+        entry.thinkingTokens, entry.totalTokens, entry.reported]));
+    },
+    async readApiUsage(month) {
+      await initialize();
+      const { rows } = await run(() => pool.query(`
+        SELECT provider, model, outcome, count, input_tokens AS "inputTokens", output_tokens AS "outputTokens",
+          thinking_tokens AS "thinkingTokens", total_tokens AS "totalTokens", reported
+        FROM minha_oficina_dev.api_usage_monthly WHERE month = $1
+      `, [month]));
+      return rows.map(({ provider, model, outcome, count, inputTokens, outputTokens, thinkingTokens, totalTokens, reported }) => ({
+        provider, model, outcome, count: Number(count), inputTokens: Number(inputTokens), outputTokens: Number(outputTokens),
+        thinkingTokens: Number(thinkingTokens), totalTokens: Number(totalTokens), reported: Number(reported),
+      }));
     },
     async readMedia(name) {
       await initialize();
