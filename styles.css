@@ -2831,9 +2831,18 @@ select {
   border-bottom: 1px solid var(--garage-line);
   color: var(--garage-text);
 }
-.garage-ui .topbar-title { flex: 1; display: flex; flex-direction: column-reverse; }
-.garage-ui .topbar-title h1 { font-size: clamp(17px, 4.6vw, 25px); }
+.garage-ui .topbar-title { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; }
+.garage-ui .topbar-title h1 {
+  font-size: clamp(17px, 4.6vw, 25px);
+  overflow-wrap: anywhere;
+}
 .garage-ui .topbar-title .eyebrow { color: var(--garage-muted); font-size: 10px; letter-spacing: .05em; }
+.garage-ui .garage-role-subtitle {
+  order: -1;
+  color: var(--garage-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
 .garage-ui .mobile-menu,
 .garage-icon-button {
   display: grid;

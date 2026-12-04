@@ -69,6 +69,7 @@ const elements = {
   sidebar: document.querySelector(".sidebar"),
   topbarEyebrow: document.querySelector("#topbarEyebrow"),
   pageTitle: document.querySelector("#pageTitle"),
+  garageRoleSubtitle: document.querySelector("#garageRoleSubtitle"),
   subscriptionNotice: document.querySelector("#subscriptionNotice"),
   homeSection: document.querySelector("#homeSection"),
   inventorySection: document.querySelector("#inventorySection"),
@@ -3450,7 +3451,13 @@ function showSection(sectionName) {
     sponsorBanner.querySelector("video")?.pause();
   }
   elements.securitySection.classList.toggle("active", sectionName === "security");
-  elements.pageTitle.textContent = titles[sectionName] || "Inventário";
+  const title = titles[sectionName] || "Inventário";
+  const mechanicName = sectionName === "mechanicalTom" && state.user?.role === "autonomous"
+    ? state.user.name?.trim()
+    : "";
+  elements.pageTitle.textContent = mechanicName || title;
+  elements.topbarEyebrow.hidden = Boolean(mechanicName);
+  elements.garageRoleSubtitle.hidden = !mechanicName;
   document.querySelectorAll("[data-garage-section]").forEach((button) => {
     if (garageNavigationSection(button) === sectionName) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
