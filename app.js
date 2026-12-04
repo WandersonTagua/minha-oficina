@@ -2285,6 +2285,39 @@ function createServiceRecordsPager(list, input, render, requiresPlate = false) {
   return { load, reset };
 }
 
+function addAndroidWebCamera(form) {
+  if (!/android/i.test(navigator.userAgent) || /\bwv\b/i.test(navigator.userAgent) || androidPushBridge) return;
+  const labels = {
+    platePhoto: "Tirar foto da placa",
+    dashboardPhoto: "Tirar foto do painel",
+    photo: "Tirar foto",
+  };
+  for (const picker of form.querySelectorAll('input[type="file"]')) {
+    const field = picker.closest(".field");
+    const label = labels[picker.name];
+    if (!field || !label) continue;
+    const camera = document.createElement("input");
+    camera.type = "file";
+    camera.accept = picker.accept;
+    camera.setAttribute("capture", "environment");
+    camera.hidden = true;
+    const button = createElement("button", "button button-secondary", label);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      camera.value = "";
+      camera.click();
+    });
+    camera.addEventListener("change", () => {
+      if (!camera.files.length) return;
+      picker.files = camera.files;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const options = createElement("div", "service-photo-input");
+    field.replaceWith(options);
+    options.append(field, button, camera);
+  }
+}
+
 function createPendingServiceCard(service) {
   const card = service ? createServiceSummary(service) : document.createElement("div");
   card.classList.add("service-pending-card");
@@ -2346,6 +2379,7 @@ function createPendingServiceCard(service) {
     </div>
     <p class="service-submit-status" data-service-submit-status role="status" hidden></p>
   `;
+  addAndroidWebCamera(form);
   const submitStatus = form.querySelector("[data-service-submit-status]");
   form.addEventListener("invalid", (event) => {
     const label = event.target.closest(".field")?.querySelector("span");
@@ -2651,6 +2685,7 @@ function createServiceUpdateForm(service) {
       <button class="button button-secondary" type="submit">Salvar observação/foto</button>
     </div>
   `;
+  addAndroidWebCamera(form);
   form.addEventListener("submit", (event) => submitServiceUpdate(event, service.id));
   return form;
 }

@@ -97,7 +97,7 @@ test("o service worker preserva o app salvo quando o servidor está indisponíve
     fetch: async () => network,
     caches: {
       async match(fallback) {
-        return fallback === "/" ? savedPage : fallback.url?.endsWith("/app.js?v=92") ? savedScript : undefined;
+        return fallback === "/" ? savedPage : fallback.url?.endsWith("/app.js?v=93") ? savedScript : undefined;
       },
       async open() {
         return { async put(request) { writes.push(request.url); } };
@@ -116,13 +116,13 @@ test("o service worker preserva o app salvo quando o servidor está indisponíve
   assert.deepEqual(writes, []);
 
   network = new Response("<html>Erro temporário</html>", { headers: { "Content-Type": "text/html" } });
-  assert.equal(await shellFetch("/app.js?v=92", "script"), savedScript);
-  assert.equal((await shellFetch("/styles.css?v=91", "style")).type, "error");
+  assert.equal(await shellFetch("/app.js?v=93", "script"), savedScript);
+  assert.equal((await shellFetch("/styles.css?v=92", "style")).type, "error");
   assert.deepEqual(writes, []);
 
   network = new Response("const app = false;", { headers: { "Content-Type": "text/javascript" } });
-  assert.equal(await shellFetch("/app.js?v=92", "script"), network);
-  assert.deepEqual(writes, [origin + "/app.js?v=92"]);
+  assert.equal(await shellFetch("/app.js?v=93", "script"), network);
+  assert.deepEqual(writes, [origin + "/app.js?v=93"]);
   assert.equal(shellFetch("/api/auth/me", ""), undefined);
   assert.equal(shellFetch("/media/foto.png", "image"), undefined);
 });
