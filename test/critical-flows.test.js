@@ -471,7 +471,7 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(shopServices.body.all.find((service) => service.id === serviceId).chargedAmountCents, undefined);
   });
 
-  await context.test("mecânicos autônomos entram no plano grátis e têm ordens isoladas", async () => {
+  await context.test("mecânicos autônomos entram no plano grátis e têm ordens isoladas", async (autonomousTest) => {
     const route = "/api/mechanical-tom/applications";
     const password = "senha-autonomo-teste";
     const signup = (email, termsAccepted = true) => request(baseUrl, route, {
@@ -615,7 +615,7 @@ test("fluxos críticos da oficina", async (context) => {
     });
     assert.equal((await serviceAction("finish", second.cookie)).response.status, 404);
     assert.equal((await serviceAction("pause-approval", first.cookie)).response.status, 403);
-    assert.equal((await serviceAction("update", first.cookie, { observation: "Óleo trocado" })).response.status, 200);
+    assert.equal((await serviceAction("update", first.cookie, { observation: "Óleo trocado", photo: order.dashboardPhoto })).response.status, 200);
     assert.equal((await serviceAction("finish", first.cookie, { serviceItems: [] })).response.status, 400);
     assert.equal((await serviceAction("finish", first.cookie, { serviceItems: [{ description: "Troca", amount: "-15,00" }] })).response.status, 400);
     assert.equal((await serviceAction("finish", first.cookie, { serviceItems: [{ description: "", amount: "25,00" }] })).response.status, 400);
@@ -626,6 +626,49 @@ test("fluxos críticos da oficina", async (context) => {
     ] });
     assert.equal(finished.body.history[0].status, "finished");
     assert.equal(finished.body.history[0].platePhoto, order.platePhoto);
+    await autonomousTest.test("o histórico pagina antes de baixar as fotos e preserva o acesso da conta", async () => {
+      const overview = await request(baseUrl, "/api/services", {
+        cookie: first.cookie, headers: { "x-oficina-services-view": "compact" },
+      });
+      assert.equal(overview.body.history, undefined);
+      assert.match(overview.body.recordsVersion, /^[a-f0-9]+$/);
+      const original = fs.readFileSync(process.env.DATA_FILE, "utf8");
+      const store = JSON.parse(original);
+      const saved = store.services.find((entry) => entry.id === service.id);
+      store.services.push(...Array.from({ length: 20 }, (_, index) => ({
+        ...saved,
+        id: `older-order-${index}`,
+        plate: `XYZ${1000 + index}`,
+        finishedAt: new Date(Date.UTC(2025, 0, 20 - index)).toISOString(),
+      })));
+      fs.writeFileSync(process.env.DATA_FILE, JSON.stringify(store));
+      try {
+        const records = (suffix, cookie = first.cookie) => request(baseUrl, `/api/services/records${suffix}`, { cookie });
+        const firstPage = (await records("?page=1")).body;
+        const secondPage = (await records("?page=2")).body;
+        assert.equal(firstPage.pageCount, 2);
+        assert.equal(firstPage.services.length, 20);
+        assert.deepEqual(secondPage.services.map((entry) => entry.id), ["older-order-19"]);
+        assert.deepEqual((await records("?q=XYZ1019")).body.services.map((entry) => entry.id), ["older-order-19"]);
+        assert.deepEqual((await records("", second.cookie)).body.services, []);
+        const [firstOrder] = firstPage.services;
+        assert.equal(firstOrder.id, service.id);
+        assert.ok(!JSON.stringify(firstPage).includes("base64"));
+        for (const photoUrl of [firstOrder.platePhoto, firstOrder.dashboardPhoto, firstOrder.mechanicUpdates[0].photo]) {
+          assert.match(photoUrl, /^\/api\/services\//);
+          const photo = await fetch(baseUrl + photoUrl, { headers: { Cookie: first.cookie } });
+          assert.equal(photo.status, 200);
+          assert.equal(photo.headers.get("cache-control"), "private, no-store");
+          assert.ok((await photo.arrayBuffer()).byteLength);
+          assert.equal((await fetch(baseUrl + photoUrl, { headers: { Cookie: second.cookie } })).status, 404);
+          assert.equal((await fetch(baseUrl + photoUrl)).status, 401);
+        }
+        const suggestions = await request(baseUrl, "/api/services/suggestions?q=amortecedores", { cookie: first.cookie });
+        assert.deepEqual(suggestions.body.items, [{ description: "Troca de amortecedores traseiros", amountCents: 10050 }]);
+      } finally {
+        fs.writeFileSync(process.env.DATA_FILE, original);
+      }
+    });
     assert.equal(finished.body.history[0].chargedAmountCents, 15090);
     assert.equal(finished.body.history[0].title, "Troca de amortecedores traseiros");
     assert.deepEqual(finished.body.history[0].serviceItems.map((item) => item.amountCents), [10050, 5040]);

@@ -36,6 +36,8 @@ function createPostgresStorage(connectionString, createEmptyStore) {
   pool.on("error", (error) => console.error("PostgreSQL: conexão inativa perdida", error.code || "sem código"));
   const revisions = new WeakMap();
   let setup;
+  let serviceView;
+  let serviceViewRequest;
 
   async function run(operation) {
     try {
@@ -125,6 +127,27 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         if (!row || !Array.isArray(row.payload?.users)) throw new Error("Estado inválido.");
         revisions.set(row.payload, row.revision);
         return row.payload;
+      });
+    },
+    async readServiceView(loadStore, project) {
+      await initialize();
+      return run(async () => {
+        // Recheck the database revision for each read, including changes to authentication and access.
+        const { rows: [row] } = await pool.query("SELECT revision FROM minha_oficina_dev.app_state WHERE id = 1");
+        if (serviceView?.revision === row.revision) return serviceView.payload;
+        if (serviceViewRequest?.revision === row.revision) return serviceViewRequest.promise;
+        const promise = loadStore().then((store) => {
+          const revision = revisions.get(store);
+          const payload = project(store);
+          if (!serviceView || BigInt(revision) >= BigInt(serviceView.revision)) serviceView = { revision, payload };
+          return payload;
+        });
+        serviceViewRequest = { revision: row.revision, promise };
+        try {
+          return await promise;
+        } finally {
+          if (serviceViewRequest?.promise === promise) serviceViewRequest = null;
+        }
       });
     },
     async write(store) {

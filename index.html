@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=90" />
+    <link rel="stylesheet" href="/styles.css?v=91" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -349,6 +349,13 @@
                   <input id="plateSearchInput" type="search" placeholder="Digite a placa, ex.: ABC1D23" />
                 </label>
                 <div class="service-list service-search-results" id="plateSearchResults"></div>
+                <nav class="service-record-pages" aria-label="Páginas da pesquisa por placa" hidden>
+                  <button class="button button-secondary" type="button" data-records-previous>Anterior</button>
+                  <span class="service-meta" data-records-page aria-live="polite"></span>
+                  <button class="button button-secondary" type="button" data-records-next>Próxima</button>
+                </nav>
+                <div class="service-meta" data-records-status role="status"></div>
+                <button class="button button-secondary" type="button" data-records-retry hidden>Tentar novamente</button>
               </article>
 
               <article class="card dispatch-card dispatch-form-card">
@@ -1002,6 +1009,13 @@
             <div class="card team-card service-inbox-card">
               <h3>Registros</h3>
               <div class="service-list" id="serviceHistoryList"></div>
+              <nav class="service-record-pages" aria-label="Páginas do histórico" hidden>
+                <button class="button button-secondary" type="button" data-records-previous>Anterior</button>
+                <span class="service-meta" data-records-page aria-live="polite"></span>
+                <button class="button button-secondary" type="button" data-records-next>Próxima</button>
+              </nav>
+              <div class="service-meta" data-records-status role="status"></div>
+              <button class="button button-secondary" type="button" data-records-retry hidden>Tentar novamente</button>
             </div>
           </div>
         </section>
@@ -1190,6 +1204,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=90"></script>
+    <script src="/app.js?v=91"></script>
   </body>
 </html>

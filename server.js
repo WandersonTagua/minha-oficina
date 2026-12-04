@@ -1373,8 +1373,29 @@ function publicAttendance(entry) {
   };
 }
 
-function publicService(service, includeChargedAmount = false) {
+function projectServiceStore(store) {
+  return {
+    authSessions: store.authSessions,
+    users: store.users,
+    organizations: store.organizations,
+    attendance: store.attendance,
+    services: store.services.map((service) => ({
+      ...service,
+      dashboardPhoto: Boolean(service.dashboardPhoto),
+      platePhoto: Boolean(service.platePhoto),
+      acceptance: service.acceptance && { ...service.acceptance, dashboardPhoto: Boolean(service.acceptance.dashboardPhoto) },
+      mechanicUpdates: (service.mechanicUpdates || []).map((update) => ({ ...update, photo: Boolean(update.photo) })),
+    })),
+  };
+}
+
+function publicService(service, includeChargedAmount = false, compact = false) {
   const acceptance = service.acceptance || {};
+  const photoUrl = (photo, key) => compact && photo
+    ? `/api/services/${encodeURIComponent(service.id)}/photos/${encodeURIComponent(key)}`
+    : photo || "";
+  const dashboardPhoto = photoUrl(acceptance.dashboardPhoto || service.dashboardPhoto, "dashboard");
+  const updates = service.mechanicUpdates || [];
   return {
     id: service.id,
     organizationId: service.organizationId,
@@ -1384,17 +1405,17 @@ function publicService(service, includeChargedAmount = false) {
     managerName: service.managerName,
     title: service.title,
     notes: service.notes,
-    mechanicUpdates: service.mechanicUpdates || [],
+    mechanicUpdates: compact ? updates.map((update, index) => ({ ...update, photo: photoUrl(update.photo, `update-${index}`) })) : updates,
     status: service.status,
     plate: service.plate || "",
     mileage: service.mileage || "",
-    dashboardPhoto: acceptance.dashboardPhoto || service.dashboardPhoto || "",
-    ...(service.autonomous ? { platePhoto: service.platePhoto || "", historyEditVersion: service.historyEditVersion || 0 } : {}),
+    dashboardPhoto,
+    ...(service.autonomous ? { platePhoto: photoUrl(service.platePhoto, "plate"), historyEditVersion: service.historyEditVersion || 0 } : {}),
     acceptance: {
       plate: acceptance.plate || service.plate || "",
       mileage: acceptance.mileage || service.mileage || "",
       vehicleOwnerName: acceptance.vehicleOwnerName || "",
-      dashboardPhoto: acceptance.dashboardPhoto || service.dashboardPhoto || "",
+      dashboardPhoto,
       acceptedAt: acceptance.acceptedAt || service.acceptedAt || "",
       vehicle: acceptance.vehicle || service.vehicle || null,
     },
@@ -1420,37 +1441,88 @@ function activeServiceStatuses() {
   return ["pending", "running", "paused", "approval_paused", "approval_granted"];
 }
 
-function servicesPayload(store, user) {
-  const organizationId = user.organizationId;
-  const services = (store.services || []).filter((service) => user.role === "autonomous"
+function servicesInScope(store, user) {
+  return store.services.filter((service) => user.role === "autonomous"
     ? service.autonomous === true && service.mechanicId === user.id
-    : !service.autonomous && service.organizationId === organizationId);
+    : !service.autonomous && service.organizationId === user.organizationId);
+}
+
+function isClosedService(service) {
+  return ["finished", "rejected"].includes(service.status);
+}
+
+function compareServiceDates(first, second, includeAcceptance = false) {
+  const date = (service) => service.finishedAt || service.rejectedAt || (includeAcceptance && service.acceptedAt) || service.createdAt || "";
+  return Date.parse(date(second)) - Date.parse(date(first)) || String(first.id).localeCompare(String(second.id));
+}
+
+function serviceRecordsVersion(records) {
+  const hash = crypto.createHash("sha256");
+  for (const service of records) {
+    hash.update(JSON.stringify([service.id, service.plate, service.status, service.finishedAt, service.rejectedAt, service.acceptedAt,
+      service.pausedAt, service.approvalPausedAt, service.approvedAt, service.historyEditVersion, service.mechanicUpdates?.length]));
+  }
+  return hash.digest("hex").slice(0, 20);
+}
+
+function servicesPayload(store, user, compact = false) {
+  const services = servicesInScope(store, user);
+  const active = services.filter((service) => activeServiceStatuses().includes(service.status))
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
   if (canOperateYard(user)) {
+    const records = services.filter((service) => service.plate);
     return {
-      availableMechanics: availableAttendanceQueue(store, organizationId).map(publicAttendance),
-      active: services
-        .filter((service) => activeServiceStatuses().includes(service.status))
-        .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
-        .map((service) => publicService(service)),
-      all: services
-        .filter((service) => service.plate)
-        .sort((a, b) => new Date(b.finishedAt || b.rejectedAt || b.acceptedAt || b.createdAt) - new Date(a.finishedAt || a.rejectedAt || a.acceptedAt || a.createdAt))
-        .map((service) => publicService(service)),
+      availableMechanics: availableAttendanceQueue(store, user.organizationId).map(publicAttendance),
+      active: active.map((service) => publicService(service, false, compact)),
+      ...(compact ? { recordsVersion: serviceRecordsVersion(records) }
+        : { all: records.sort((a, b) => compareServiceDates(a, b, true)).map((service) => publicService(service)) }),
     };
   }
   if (["employee", "autonomous"].includes(user.role)) {
+    const history = services.filter((service) => service.mechanicId === user.id && isClosedService(service));
     return {
-      mine: services
-        .filter((service) => service.mechanicId === user.id && activeServiceStatuses().includes(service.status))
-        .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
-        .map((service) => publicService(service, true)),
-      history: services
-        .filter((service) => service.mechanicId === user.id && ["finished", "rejected"].includes(service.status))
-        .sort((a, b) => new Date(b.finishedAt || b.rejectedAt || b.createdAt) - new Date(a.finishedAt || a.rejectedAt || a.createdAt))
-        .map((service) => publicService(service, true)),
+      mine: active.filter((service) => service.mechanicId === user.id)
+        .map((service) => publicService(service, true, compact)),
+      ...(compact ? { recordsVersion: serviceRecordsVersion(history) }
+        : { history: history.sort((a, b) => compareServiceDates(a, b)).map((service) => publicService(service, true)) }),
     };
   }
   return { availableMechanics: [], active: [], mine: [], history: [] };
+}
+
+function normalizeServiceSearch(value) {
+  return String(value || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function matchesHistoryQuery(service, query) {
+  if (!query) return true;
+  const plate = normalizePlate(query);
+  if (plate && normalizePlate(service.plate).includes(plate)) return true;
+  const vehicle = service.acceptance?.vehicle || service.vehicle;
+  const description = normalizeServiceSearch([service.plate, service.acceptance?.vehicleOwnerName,
+    vehicle?.brand, vehicle?.model].filter(Boolean).join(" "));
+  return normalizeServiceSearch(query).split(/\s+/).every((word) => description.includes(word));
+}
+
+function pastServiceSuggestions(store, user, query) {
+  const normalize = (text) => normalizeServiceSearch(text).replace(/\s+/g, " ").trim();
+  const search = normalize(query);
+  if (search.length < 2) return [];
+  const matches = new Map();
+  const orders = servicesInScope(store, user).filter((service) => service.status === "finished")
+    .sort((a, b) => compareServiceDates(a, b));
+  for (const order of orders) {
+    const items = order.serviceItems?.length ? order.serviceItems.slice().reverse()
+      : [{ description: order.title, amountCents: order.chargedAmountCents }];
+    for (const item of items) {
+      if (!item.description || !Number.isSafeInteger(item.amountCents)) continue;
+      const key = normalize(item.description);
+      if (key === "atendimento" || !key.includes(search) || matches.has(key)) continue;
+      matches.set(key, { description: item.description, amountCents: item.amountCents });
+      if (matches.size === 5) return [...matches.values()];
+    }
+  }
+  return [...matches.values()];
 }
 
 function startService(store, service, body, scope = "") {
@@ -1740,9 +1812,12 @@ function readBinaryBody(request, maxBytes = 120_000_000) {
   });
 }
 
-async function requireUser(request, response) {
+async function requireUser(request, response, compact = false) {
   const digest = requestSessionDigest(request);
-  const store = digest ? await readStore({ strict: true }) : null;
+  const loadStore = () => readStore({ strict: true });
+  const store = !digest ? null : compact && postgresStorage
+    ? await postgresStorage.readServiceView(loadStore, projectServiceStore)
+    : await loadStore();
   const session = store && getSession(store, digest);
   if (!session) {
     sendJson(response, 401, { code: "session_required", error: "Faça login para continuar." });
@@ -1754,8 +1829,7 @@ async function requireUser(request, response) {
     return null;
   }
   if (user.active === false) {
-    delete store.authSessions[digest];
-    await writeStore(store);
+    await clearSession(response, request);
     sendJson(response, 403, { code: "account_disabled", error: "Seu acesso está desativado. Fale com o responsável pela oficina." });
     return null;
   }
@@ -1764,8 +1838,7 @@ async function requireUser(request, response) {
     ? subscriptionAccessError(organization)
     : "";
   if (accessError) {
-    delete store.authSessions[digest];
-    await writeStore(store);
+    await clearSession(response, request);
     sendJson(response, 403, { error: accessError, code: organization.subscription.status });
     return null;
   }
@@ -2237,12 +2310,18 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
-  const context = await requireUser(request, response);
+  const compactServices = request.headers["x-oficina-services-view"] === "compact";
+  const compactRead = request.method === "GET" && (
+    ["/api/services/records", "/api/services/suggestions", "/api/services/sales"].includes(pathname) ||
+    (compactServices && ["/api/services", "/api/attendance"].includes(pathname))
+  );
+  const context = await requireUser(request, response, compactRead);
   if (!context) return;
+  const serviceResponse = (store = context.store) => servicesPayload(store, context.user, compactServices);
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
     && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services" && pathname !== "/api/obd/explain"
     && pathname !== "/api/mechanical-tom/sponsor"
-    && !/^\/api\/services\/(?:start|sales|[^/]+\/(?:update|finish|history|pdf))$/.test(pathname)) {
+    && !/^\/api\/services\/(?:start|sales|records|suggestions|[^/]+\/(?:update|finish|history|pdf|photos\/[^/]+))$/.test(pathname)) {
     sendJson(response, 403, { error: "Função indisponível para mecânicos autônomos." });
     return;
   }
@@ -3083,11 +3162,40 @@ async function handleApi(request, response, pathname) {
   }
 
   if (request.method === "GET" && pathname === "/api/services") {
-    if (!context.user.organizationId) {
-      sendJson(response, 200, servicesPayload(context.store, context.user));
+    sendJson(response, 200, serviceResponse());
+    return;
+  }
+
+  if (request.method === "GET" && pathname === "/api/services/records") {
+    const operational = canOperateYard(context.user);
+    const personal = ["employee", "autonomous"].includes(context.user.role);
+    if (!operational && !personal) {
+      sendJson(response, 403, { error: "Histórico indisponível para este perfil." });
       return;
     }
-    sendJson(response, 200, servicesPayload(context.store, context.user));
+    const params = new URL(request.url, `http://${request.headers.host}`).searchParams;
+    const query = sanitizeText(params.get("q"), 120);
+    const plate = normalizePlate(query);
+    const requestedPage = Number(params.get("page") || 1);
+    const size = 20;
+    const records = servicesInScope(context.store, context.user).filter((service) => operational
+      ? plate && normalizePlate(service.plate).includes(plate)
+      : service.mechanicId === context.user.id && isClosedService(service) && matchesHistoryQuery(service, query));
+    records.sort((a, b) => compareServiceDates(a, b, operational));
+    const pageCount = Math.max(1, Math.ceil(records.length / size));
+    const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, pageCount)) : 1;
+    const services = records.slice((page - 1) * size, page * size).map((service) => publicService(service, personal, true));
+    sendJson(response, 200, { services, page, pageCount });
+    return;
+  }
+
+  if (request.method === "GET" && pathname === "/api/services/suggestions") {
+    if (context.user.role !== "autonomous") {
+      sendJson(response, 403, { error: "Sugestões disponíveis no Mecânico Autônomo." });
+      return;
+    }
+    const params = new URL(request.url, `http://${request.headers.host}`).searchParams;
+    sendJson(response, 200, { items: pastServiceSuggestions(context.store, context.user, sanitizeText(params.get("q"), 140)) });
     return;
   }
 
@@ -3154,9 +3262,11 @@ async function handleApi(request, response, pathname) {
       const amount = service.chargedAmountCents ?? null;
       if (amount === null) withoutAmount += 1;
       else totalCents += amount;
+      const vehicle = service.acceptance?.vehicle || service.vehicle;
       services.push({
         id: service.id, title: service.title, plate: service.plate, finishedAt: service.finishedAt,
         finishedOn: date, chargedAmountCents: amount, serviceItems: service.serviceItems || [],
+        vehicle: vehicle ? { brand: vehicle.brand, model: vehicle.model } : undefined,
       });
     }
     services.sort((first, second) => second.finishedAt.localeCompare(first.finishedAt));
@@ -3179,7 +3289,7 @@ async function handleApi(request, response, pathname) {
     const requestId = sanitizeText(body.requestId, 80);
     if (requestId && store.services.some((service) => service.autonomous
       && service.mechanicId === context.user.id && service.startRequestId === requestId)) {
-      sendJson(response, 200, servicesPayload(store, context.user));
+      sendJson(response, 200, serviceResponse(store));
       return;
     }
     if (!isBrazilianPlate(normalizePlate(body.plate))) {
@@ -3208,7 +3318,7 @@ async function handleApi(request, response, pathname) {
     }
     store.services.push(service);
     await writeStore(store);
-    sendJson(response, 201, servicesPayload(store, context.user));
+    sendJson(response, 201, serviceResponse(store));
     return;
   }
 
@@ -3264,12 +3374,12 @@ async function handleApi(request, response, pathname) {
       serviceId: service.id,
       sound: "dispatched",
     }).catch(() => {});
-    sendJson(response, 201, servicesPayload(context.store, context.user));
+    sendJson(response, 201, serviceResponse());
     return;
   }
 
   if (pathname.startsWith("/api/services/")) {
-    const [, , , id, action] = pathname.split("/");
+    const [, , , id, action, photoKey] = pathname.split("/");
     const isFinish = request.method === "POST" && action === "finish";
     const isHistoryEdit = request.method === "PATCH" && action === "history";
     const isHistoryDelete = request.method === "DELETE" && pathname === `/api/services/${id}/history`;
@@ -3281,6 +3391,30 @@ async function handleApi(request, response, pathname) {
       ? context.user.role !== "autonomous" || service.mechanicId !== context.user.id
       : context.user.role === "autonomous" || service.organizationId !== context.user.organizationId)) {
       sendJson(response, 404, { error: "ServiÃ§o nÃ£o encontrado." });
+      return;
+    }
+
+    if (request.method === "GET" && action === "photos" && pathname === `/api/services/${id}/photos/${photoKey}`) {
+      if (service.mechanicId !== context.user.id && !canOperateYard(context.user)) {
+        sendJson(response, 404, { error: "Foto não encontrada." });
+        return;
+      }
+      const updateIndex = /^update-(\d+)$/.exec(photoKey)?.[1];
+      const photo = photoKey === "dashboard" ? service.acceptance?.dashboardPhoto || service.dashboardPhoto
+        : photoKey === "plate" ? service.platePhoto
+        : service.mechanicUpdates?.[updateIndex]?.photo;
+      const image = /^data:(image\/(?:png|jpe?g|webp|gif));base64,([a-z0-9+/=]+)$/i.exec(photo || "");
+      if (!image) {
+        sendJson(response, 404, { error: "Foto não encontrada." });
+        return;
+      }
+      const data = Buffer.from(image[2], "base64");
+      response.writeHead(200, {
+        "Content-Type": image[1].toLowerCase().replace("image/jpg", "image/jpeg"),
+        "Content-Length": data.length,
+        "Cache-Control": "private, no-store",
+      });
+      response.end(data);
       return;
     }
 
@@ -3340,7 +3474,7 @@ async function handleApi(request, response, pathname) {
       }
       if (typeof serviceBody.notes === "string") service.notes = sanitizeText(serviceBody.notes, 500);
       await writeStore(context.store);
-      sendJson(response, 200, servicesPayload(context.store, context.user));
+      sendJson(response, 200, serviceResponse());
       return;
     }
 
@@ -3361,7 +3495,7 @@ async function handleApi(request, response, pathname) {
         return;
       }
       await writeStore(context.store);
-      sendJson(response, 200, servicesPayload(context.store, context.user));
+      sendJson(response, 200, serviceResponse());
       return;
     }
 
@@ -3385,7 +3519,7 @@ async function handleApi(request, response, pathname) {
         createdAt: new Date().toISOString(),
       });
       await writeStore(context.store);
-      sendJson(response, 200, servicesPayload(context.store, context.user));
+      sendJson(response, 200, serviceResponse());
       return;
     }
 
@@ -3403,7 +3537,7 @@ async function handleApi(request, response, pathname) {
       service.timeLog ||= {};
       service.timeLog.lastResumedAt = service.resumedAt;
       await writeStore(context.store);
-      sendJson(response, 200, servicesPayload(context.store, context.user));
+      sendJson(response, 200, serviceResponse());
       return;
     }
 
@@ -3430,7 +3564,7 @@ async function handleApi(request, response, pathname) {
       moveMechanicToEndOfQueue(context.store, context.user.id);
       service.timeLog.returnedToQueueAt = new Date().toISOString();
       await writeStore(context.store);
-      sendJson(response, 200, servicesPayload(context.store, context.user));
+      sendJson(response, 200, serviceResponse());
       return;
     }
 
@@ -3472,7 +3606,7 @@ async function handleApi(request, response, pathname) {
         service.timeLog.returnedToQueueAt = new Date().toISOString();
       }
       await writeStore(context.store);
-      sendJson(response, 200, servicesPayload(context.store, context.user));
+      sendJson(response, 200, serviceResponse());
       return;
     }
 
@@ -3488,7 +3622,7 @@ async function handleApi(request, response, pathname) {
       service.timeLog.approvalPausedAt = service.approvalPausedAt;
       service.timeLog.returnedToQueueAt = new Date().toISOString();
       await writeStore(context.store);
-      sendJson(response, 200, servicesPayload(context.store, context.user));
+      sendJson(response, 200, serviceResponse());
       return;
     }
 
@@ -3515,7 +3649,7 @@ async function handleApi(request, response, pathname) {
         approvedAt: service.approvedAt,
         alert: true,
       }).catch(() => false);
-      sendJson(response, 200, { ...servicesPayload(await readStore(), context.user), notificationSent });
+      sendJson(response, 200, { ...serviceResponse(await readStore()), notificationSent });
       return;
     }
   }

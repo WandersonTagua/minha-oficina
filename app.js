@@ -7,8 +7,7 @@ const state = {
     availableMechanics: [],
     active: [],
     mine: [],
-    history: [],
-    all: [],
+    recordsVersion: "",
   },
   profile: {
     name: "",
@@ -233,6 +232,7 @@ async function api(path, options = {}) {
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...(/^\/api\/(?:services|attendance)(?:[/?]|$)/.test(path) ? { "X-Oficina-Services-View": "compact" } : {}),
       ...(options.headers || {}),
     },
   });
@@ -279,7 +279,9 @@ function showAuth() {
   document.body.classList.remove("garage-ui", "garage-day", "workshop-ui", "workshop-mechanic");
   state.tools = [];
   state.mechanicTools = [];
-  state.services = { availableMechanics: [], active: [], mine: [], history: [], all: [] };
+  state.services = { availableMechanics: [], active: [], mine: [], recordsVersion: "" };
+  serviceHistoryPager.reset();
+  plateSearchPager.reset();
   state.profileEditing = false;
   elements.dispatchServiceForm.reset();
   elements.employeeServicesList.replaceChildren();
@@ -1126,7 +1128,7 @@ function handleAppVisibility() {
 }
 
 function checkServicesPayload(services, user) {
-  const required = ["employee", "autonomous"].includes(user.role) ? ["mine", "history"] : ["availableMechanics", "active"];
+  const required = ["employee", "autonomous"].includes(user.role) ? ["mine"] : ["availableMechanics", "active"];
   if (!required.every((field) => Array.isArray(services[field]))) throw new Error("Os dados de serviços ainda estão indisponíveis.");
 }
 
@@ -1178,13 +1180,7 @@ async function refreshRoleData(user) {
   state.team = team.users || [];
   state.registrationInvites = team.invites || [];
   state.attendance = attendance;
-  state.services = {
-    availableMechanics: services.availableMechanics || [],
-    active: services.active || [],
-    mine: services.mine || [],
-    history: services.history || [],
-    all: services.all || [],
-  };
+  setServicesFromPayload(services);
   renderTvPanel();
   renderTeam();
   renderAttendance();
@@ -1211,13 +1207,12 @@ function formatToday() {
   }).format(new Date());
 }
 
-function setServicesFromPayload(services, fallback = state.services) {
+function setServicesFromPayload(services) {
   state.services = {
     availableMechanics: services.availableMechanics || [],
     active: services.active || [],
     mine: services.mine || [],
-    history: services.history || fallback.history || [],
-    all: services.all || fallback.all || [],
+    recordsVersion: services.recordsVersion || "",
   };
 }
 
@@ -2047,12 +2042,18 @@ function createServicePhotoToggle(src, label) {
   button.setAttribute("aria-expanded", "false");
   const image = document.createElement("img");
   image.className = "service-photo";
-  image.src = src;
   image.alt = label;
   image.hidden = true;
+  image.addEventListener("error", () => {
+    image.removeAttribute("src");
+    image.hidden = true;
+    button.textContent = "Tentar abrir foto novamente";
+    button.setAttribute("aria-expanded", "false");
+  });
   button.addEventListener("click", () => {
     const expanded = image.hidden;
     image.hidden = !expanded;
+    if (expanded && !image.hasAttribute("src")) image.src = src;
     button.textContent = expanded ? "Ocultar foto" : label;
     button.setAttribute("aria-expanded", String(expanded));
   });
@@ -2066,15 +2067,7 @@ function createWhatsAppShare(service, button = createElement("button", "button b
   const identification = [vehicle.brand, vehicle.model, vehicle.year, vehicle.color].filter(Boolean).join(" · ");
   const text = [`Serviço: ${service.title}`, `Placa: ${service.plate}`, `Quilometragem: ${service.mileage} km`,
     identification && `Veículo: ${identification}`].filter(Boolean).join("\n");
-  const photos = [];
-  for (const [image, prefix] of [[service.platePhoto, "placa"], [service.dashboardPhoto, "painel-km"]]) {
-    const match = /^data:(image\/(?:png|jpe?g|webp));base64,([a-z0-9+/=]+)$/i.exec(image || "");
-    if (!match) continue;
-    const [, mime, encoded] = match;
-    const extension = mime === "image/jpeg" ? "jpg" : mime.split("/")[1];
-    photos.push({ mime, encoded, image, filename: `${prefix}-${plate}.${extension}` });
-  }
-
+  const photos = [[service.platePhoto, "placa"], [service.dashboardPhoto, "painel-km"]].filter(([image]) => image);
   button.type = "button";
   const fallback = document.createElement("div");
   fallback.hidden = true;
@@ -2082,32 +2075,56 @@ function createWhatsAppShare(service, button = createElement("button", "button b
   message.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
   message.target = "_blank";
   message.rel = "noopener noreferrer";
-  fallback.append(message);
+  const shareAgain = createElement("button", "button button-secondary", "Compartilhar fotos e mensagem");
+  shareAgain.type = "button";
+  shareAgain.hidden = true;
+  fallback.append(message, shareAgain);
   if (photos.length) {
     fallback.append(createElement("p", "service-meta", "Baixe as fotos para anexar à mesma conversa."));
-    for (const photo of photos) {
-      const link = createElement("a", "button button-secondary", photo.filename.startsWith("placa") ? "Baixar foto da placa" : "Baixar foto do painel");
-      link.href = photo.image;
-      link.download = photo.filename;
+    for (const [image, prefix] of photos) {
+      const link = createElement("a", "button button-secondary", prefix === "placa" ? "Baixar foto da placa" : "Baixar foto do painel");
+      link.href = image;
+      link.download = `${prefix}-${plate}`;
       fallback.append(link);
     }
   }
-  button.addEventListener("click", async () => {
+
+  let files;
+  async function sharePhotos() {
+    button.disabled = shareAgain.disabled = true;
     try {
-      const files = photos.map(({ mime, encoded, filename }) => {
-        const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
-        return new File([bytes], filename, { type: mime.replace("image/jpg", "image/jpeg") });
-      });
-      if (files.length && navigator.share && navigator.canShare?.({ files })) {
-        await navigator.share({ text, files });
-        return;
+      if (photos.length && navigator.share && navigator.canShare) {
+        files ||= await Promise.all(photos.map(async ([image, prefix]) => {
+          const inline = /^data:(image\/(?:png|jpe?g|webp|gif));base64,([a-z0-9+/=]+)$/i.exec(image);
+          let blob;
+          if (inline) {
+            const bytes = Uint8Array.from(atob(inline[2]), (character) => character.charCodeAt(0));
+            blob = new Blob([bytes], { type: inline[1].replace("image/jpg", "image/jpeg") });
+          } else {
+            const response = await fetch(image, { cache: "no-store" });
+            if (!response.ok) throw new Error("Não foi possível carregar a foto.");
+            blob = await response.blob();
+          }
+          const extension = blob.type === "image/jpeg" ? "jpg" : blob.type.split("/")[1] || "jpg";
+          return new File([blob], `${prefix}-${plate}.${extension}`, { type: blob.type });
+        }));
+        if (navigator.canShare({ files })) {
+          shareAgain.hidden = false;
+          await navigator.share({ text, files });
+          return;
+        }
       }
     } catch (error) {
       if (error.name === "AbortError") return;
+      if (!files) showToast(error.message);
+    } finally {
+      button.disabled = shareAgain.disabled = false;
     }
     fallback.hidden = false;
-    message.focus();
-  });
+    (shareAgain.hidden ? message : shareAgain).focus();
+  }
+  button.addEventListener("click", sharePhotos);
+  shareAgain.addEventListener("click", sharePhotos);
   return { button, fallback };
 }
 
@@ -2156,22 +2173,113 @@ function createPlateSearchResult(service) {
   return card;
 }
 
-function renderPlateSearchResults() {
-  if (!elements.plateSearchInput || !elements.plateSearchResults) return;
-  if (!isOperationalRole(state.user?.role)) return;
-  const query = normalizePlate(elements.plateSearchInput.value);
+function renderPlateRecords(results, query) {
   if (!query) {
     elements.plateSearchResults.replaceChildren(
       createElement("p", "tool-card-subtitle", "Digite uma placa para pesquisar nos serviços da oficina."),
     );
     return;
   }
-  const results = (state.services.all || []).filter((service) => normalizePlate(service.plate).includes(query));
   if (!results.length) {
     elements.plateSearchResults.replaceChildren(createElement("p", "tool-card-subtitle", "Nenhum serviço encontrado para essa placa."));
     return;
   }
   elements.plateSearchResults.replaceChildren(...results.map(createPlateSearchResult));
+}
+
+function renderPlateSearchResults() {
+  return plateSearchPager.load();
+}
+
+function createServiceRecordsPager(list, input, render, requiresPlate = false) {
+  const section = list.closest(".page-section");
+  const controls = list.nextElementSibling;
+  const previous = controls.querySelector("[data-records-previous]");
+  const next = controls.querySelector("[data-records-next]");
+  const indicator = controls.querySelector("[data-records-page]");
+  const status = controls.parentElement.querySelector("[data-records-status]");
+  const retry = controls.parentElement.querySelector("[data-records-retry]");
+  let page = 1;
+  let query = "";
+  let loaded = "";
+  let request;
+  let searchTimer;
+
+  function reset() {
+    clearTimeout(searchTimer);
+    request?.controller.abort();
+    request = null;
+    page = 1;
+    query = "";
+    loaded = "";
+    controls.hidden = retry.hidden = true;
+    status.textContent = "";
+    list.replaceChildren();
+  }
+
+  function load(target = page, force = false) {
+    const user = state.user;
+    if (!user || !section.classList.contains("active")) return;
+    if (requiresPlate ? !isOperationalRole(user.role) : !["employee", "autonomous"].includes(user.role)) return;
+    const search = (requiresPlate || user.role === "autonomous") && input ? input.value.trim() : "";
+    if (query !== search) {
+      query = search;
+      target = 1;
+    }
+    if (requiresPlate && !normalizePlate(query)) {
+      request?.controller.abort();
+      request = null;
+      loaded = "";
+      controls.hidden = retry.hidden = true;
+      status.textContent = "";
+      render([], "");
+      return;
+    }
+    const key = JSON.stringify([user.id, query, target]);
+    if (!force && request?.key === key) return request.promise;
+    request?.controller.abort();
+    const controller = new AbortController();
+    const selectedQuery = query;
+    retry.hidden = true;
+    if (!loaded) status.textContent = "Carregando serviços…";
+    const promise = (async () => {
+      try {
+        const params = new URLSearchParams({ q: selectedQuery, page: String(target) });
+        const result = await api(`/api/services/records?${params}`, { signal: controller.signal });
+        if (request?.controller !== controller || user !== state.user) return;
+        const snapshot = JSON.stringify([selectedQuery, result.services]);
+        if (loaded !== snapshot) {
+          render(result.services, selectedQuery);
+          loaded = snapshot;
+        }
+        page = result.page;
+        indicator.textContent = `Página ${page} de ${result.pageCount}`;
+        previous.disabled = page <= 1;
+        next.disabled = page >= result.pageCount;
+        controls.hidden = result.pageCount <= 1;
+        status.textContent = "";
+      } catch (error) {
+        if (request?.controller !== controller || user !== state.user || error.name === "AbortError") return;
+        status.textContent = "Não foi possível carregar os serviços.";
+        retry.hidden = false;
+      } finally {
+        if (request?.controller === controller) request = null;
+      }
+    })();
+    request = { key, controller, promise };
+    return promise;
+  }
+
+  input?.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    request?.controller.abort();
+    request = null;
+    searchTimer = setTimeout(() => load(1), 220);
+  });
+  previous.addEventListener("click", () => load(page - 1));
+  next.addEventListener("click", () => load(page + 1));
+  retry.addEventListener("click", () => load());
+  return { load, reset };
 }
 
 function createPendingServiceCard(service) {
@@ -2357,31 +2465,6 @@ function createCompactRunningService(service, card, finishPanel) {
   return compact;
 }
 
-function normalizeServiceDescription(value) {
-  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("pt-BR").replace(/\s+/g, " ").trim();
-}
-
-function findPastServiceItems(query) {
-  const search = normalizeServiceDescription(query);
-  if (search.length < 2) return [];
-  const matches = new Map();
-  for (const order of state.services.history) {
-    if (order.status !== "finished") continue;
-    const items = order.serviceItems?.length
-      ? [...order.serviceItems].reverse()
-      : [{ description: order.title, amountCents: order.chargedAmountCents }];
-    for (const item of items) {
-      if (!item.description || !Number.isSafeInteger(item.amountCents)) continue;
-      const key = normalizeServiceDescription(item.description);
-      if (key === "atendimento" || !key.includes(search) || matches.has(key)) continue;
-      matches.set(key, item);
-      if (matches.size === 5) return [...matches.values()];
-    }
-  }
-  return [...matches.values()];
-}
-
 function addAutonomousServiceItems(form, items) {
   const editor = document.createElement("div");
   editor.className = "service-item-editor";
@@ -2425,9 +2508,23 @@ function addAutonomousServiceItems(form, items) {
     suggestions.setAttribute("aria-label", "Sugestões de serviços anteriores");
     input.defaultValue = description;
     if (Number.isSafeInteger(amountCents)) amount.defaultValue = (amountCents / 100).toFixed(2).replace(".", ",");
-    const showSuggestions = () => {
-      const matches = findPastServiceItems(input.value);
+    let suggestionTimer;
+    let suggestionRequest;
+    async function showSuggestions() {
+      const query = input.value.trim();
       suggestions.replaceChildren();
+      suggestions.hidden = true;
+      suggestionRequest?.abort();
+      if (query.length < 2 || state.user?.role !== "autonomous") return;
+      const controller = new AbortController();
+      suggestionRequest = controller;
+      let matches;
+      try {
+        ({ items: matches } = await api(`/api/services/suggestions?q=${encodeURIComponent(query)}`, { signal: controller.signal }));
+      } catch {
+        return;
+      }
+      if (controller.signal.aborted || !input.isConnected || input.value.trim() !== query) return;
       suggestions.hidden = !matches.length;
       for (const item of matches) {
         const button = createElement("button", "button button-secondary", `${item.description} · ${formatCurrency(item.amountCents / 100)}`);
@@ -2441,9 +2538,14 @@ function addAutonomousServiceItems(form, items) {
         });
         suggestions.append(button);
       }
+    }
+    const scheduleSuggestions = () => {
+      clearTimeout(suggestionTimer);
+      suggestionRequest?.abort();
+      suggestionTimer = setTimeout(showSuggestions, 200);
     };
-    input.addEventListener("input", showSuggestions);
-    input.addEventListener("focus", showSuggestions);
+    input.addEventListener("input", scheduleSuggestions);
+    input.addEventListener("focus", scheduleSuggestions);
     row.querySelector("[data-remove-service-item]").addEventListener("click", () => {
       if (rows.children.length === 1) return;
       row.remove();
@@ -2650,7 +2752,7 @@ function openServiceHistoryEditor(service) {
       if (state.user !== user) return;
       setServicesFromPayload(services);
       dialog.close();
-      renderServiceHistory();
+      await serviceHistoryPager.load(undefined, true);
       elements.serviceHistoryList.querySelector(`[data-service-id="${CSS.escape(service.id)}"] summary`)?.focus();
       showToast("Serviço atualizado.");
     } catch (error) {
@@ -2793,8 +2895,7 @@ async function deleteHistoryService(service, button) {
       body: JSON.stringify({ historyEditVersion: service.historyEditVersion }),
     });
     if (state.user !== user) return;
-    state.services = { ...state.services, history: state.services.history.filter((item) => item.id !== service.id) };
-    renderServiceHistory();
+    await serviceHistoryPager.load(undefined, true);
     if (hadFocus && document.activeElement === document.body) {
       const next = elements.serviceHistoryList.querySelector("summary") || document.getElementById("autonomousHistoryPlate");
       next.focus({ preventScroll: true });
@@ -2813,18 +2914,12 @@ async function deleteHistoryService(service, button) {
 }
 
 function renderServiceHistory() {
+  return serviceHistoryPager.load();
+}
+
+function renderHistoryRecords(history, query) {
   if (!elements.serviceHistoryList) return;
   const autonomous = state.user?.role === "autonomous";
-  const query = autonomous ? document.querySelector("#autonomousHistoryPlate").value.trim() : "";
-  const searchable = (text) => String(text || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  const words = searchable(query).split(/\s+/);
-  const plate = normalizePlate(query);
-  const history = (state.services.history || []).filter((service) => {
-    if (!query || (plate && normalizePlate(service.plate).includes(plate))) return true;
-    const description = searchable([service.plate, service.acceptance?.vehicleOwnerName,
-      service.vehicle?.brand, service.vehicle?.model].filter(Boolean).join(" "));
-    return words.every((word) => description.includes(word));
-  });
   if (!history.length) {
     elements.serviceHistoryList.replaceChildren(
       createElement("p", "tool-card-subtitle", query ? "Nenhum serviço encontrado para essa busca." : "Nenhum serviço finalizado ou rejeitado ainda."),
@@ -2948,10 +3043,9 @@ async function searchAutonomousSales(event) {
       list.append(createElement("h3", "", "Últimos serviços faturados"));
       if (!count) list.append(createElement("p", "service-meta", "Nenhum serviço finalizado no período."));
       if (report.withoutAmount) list.append(createElement("p", "service-meta", `${report.withoutAmount} sem valor informado.`));
-      const historyById = new Map(state.services.history.map((service) => [service.id, service]));
       for (const service of report.services) {
         const item = createElement("article", "garage-sales-row");
-        const vehicle = historyById.get(service.id)?.vehicle;
+        const vehicle = service.vehicle;
         const model = [vehicle?.brand, vehicle?.model].filter(Boolean).join(" ");
         const main = createElement("div", "garage-record-main");
         main.append(
@@ -3628,6 +3722,8 @@ function showSection(sectionName) {
   document.querySelector("#reportButton").hidden = !showInventoryActions;
   elements.sidebar.classList.remove("open");
   document.getElementById("mobileMenu").setAttribute("aria-expanded", "false");
+  void renderPlateSearchResults();
+  void renderServiceHistory();
 }
 
 async function submitTeam(event) {
@@ -3855,8 +3951,10 @@ async function fetchServicesUpdate() {
     }
     if (JSON.stringify(state.services.availableMechanics) !== JSON.stringify(previous.availableMechanics)) renderAvailableMechanics();
     if (JSON.stringify(state.services.active) !== JSON.stringify(previous.active)) renderActiveServices();
-    if (JSON.stringify(state.services.all) !== JSON.stringify(previous.all)) renderPlateSearchResults();
-    if (JSON.stringify(state.services.history) !== JSON.stringify(previous.history)) renderServiceHistory();
+    if (state.services.recordsVersion !== previous.recordsVersion) {
+      void renderPlateSearchResults();
+      void renderServiceHistory();
+    }
     renderEmployeeServices();
     const newPending = state.services.mine.find((service) =>
       service.status === "pending" && !previous.mine.some((item) => item.id === service.id && item.status === "pending"));
@@ -4618,7 +4716,9 @@ elements.tvForm.addEventListener("submit", submitTvPanel);
 elements.teamForm.addEventListener("submit", submitTeam);
 elements.teamFormToggleButton.addEventListener("click", toggleTeamForm);
 elements.dispatchServiceForm.addEventListener("submit", submitDispatchService);
-elements.plateSearchInput.addEventListener("input", renderPlateSearchResults);
+const plateSearchPager = createServiceRecordsPager(elements.plateSearchResults, elements.plateSearchInput, renderPlateRecords, true);
+const serviceHistoryPager = createServiceRecordsPager(elements.serviceHistoryList,
+  document.getElementById("autonomousHistoryPlate"), renderHistoryRecords);
 elements.profileEditButton.addEventListener("click", () => setProfileEditMode(true));
 elements.useWorkshopLocationButton.addEventListener("click", useWorkshopCurrentLocation);
 elements.manualWorkshopLocationButton.addEventListener("click", () => {
@@ -4632,7 +4732,6 @@ document.querySelector("#openAutonomousApplication").addEventListener("click", s
 document.querySelector("#closeAutonomousApplication").addEventListener("click", () => showInviteRegister(false));
 document.querySelector("#autonomousApplicationForm").addEventListener("submit", submitAutonomousApplication);
 document.querySelector("#openAutonomousService").addEventListener("click", toggleAutonomousServiceForm);
-document.querySelector("#autonomousHistoryPlate").addEventListener("input", renderServiceHistory);
 document.querySelector("#autonomousSalesForm").addEventListener("submit", searchAutonomousSales);
 document.getElementById("apiUsageForm").addEventListener("submit", loadApiUsage);
 document.getElementById("garageSalesFilter").addEventListener("click", (event) => {
