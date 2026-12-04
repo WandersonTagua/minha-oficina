@@ -31,6 +31,7 @@ public class MainActivity extends ComponentActivity {
     private static final int LOCATION = 2;
     private WebView webView;
     private PhotoFileChooser fileChooser;
+    private WorkshopNotifications workshopNotifications;
     private GeolocationPermissions.Callback locationCallback;
     private String locationOrigin;
     private final OnBackPressedCallback webBack = new OnBackPressedCallback(false) {
@@ -69,6 +70,7 @@ public class MainActivity extends ComponentActivity {
         // The Android photo picker provides content:// URIs for selected photos.
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        workshopNotifications = new WorkshopNotifications(this, webView, "https://" + HOST);
         ServicePdfShare pdfShare = new ServicePdfShare(this);
         webView.setDownloadListener((address, userAgent, contentDisposition, mimeType, contentLength) -> {
             Uri url = Uri.parse(address);
@@ -140,6 +142,14 @@ public class MainActivity extends ComponentActivity {
             && (url.getPort() == -1 || url.getPort() == 443);
     }
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if ("br.com.minhaoficina.dev.OPEN_SERVICE_NOTIFICATION".equals(intent.getAction())) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('focus'));", null);
+        }
+    }
+
     private boolean hasLocation() {
         return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
             || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
@@ -148,6 +158,10 @@ public class MainActivity extends ComponentActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == WorkshopNotifications.PERMISSION_REQUEST) {
+            workshopNotifications.onPermissionResult(results);
+            return;
+        }
         if (requestCode == LOCATION && locationCallback != null) {
             locationCallback.invoke(locationOrigin, hasLocation(), false);
             locationCallback = null;

@@ -37,8 +37,13 @@ const state = {
   currentPhoto: "",
   installPrompt: null,
   servicesPollTimer: null,
+  serviceSoundsEnabled: false,
   pushPublicKey: "",
 };
+
+const androidPushBridge = window.MinhaOficinaAndroidPush;
+let androidPushUser;
+let androidPushRegistered = false;
 
 const elements = {
   loginForm: document.querySelector("#loginForm"),
@@ -201,6 +206,8 @@ const elements = {
   checkInButton: document.querySelector("#checkInButton"),
   checkOutButton: document.querySelector("#checkOutButton"),
   enableNotificationsButton: document.querySelector("#enableNotificationsButton"),
+  toggleServiceSounds: document.querySelector("#toggleServiceSounds"),
+  testServiceSounds: document.querySelector("#testServiceSounds"),
   employeeAttendanceList: document.querySelector("#employeeAttendanceList"),
   availableMechanicsList: document.querySelector("#availableMechanicsList"),
   activeServicesList: document.querySelector("#activeServicesList"),
@@ -250,6 +257,12 @@ function sessionEnded(error) {
 
 function showAuth() {
   state.user = null;
+  androidPushUser = null;
+  androidPushRegistered = false;
+  state.serviceSoundsEnabled = false;
+  updateServiceSoundButtons();
+  stopServiceAudio();
+  playedServiceSounds.clear();
   state.sessionPhase = "signed-out";
   resumeRequest = null;
   servicesRefresh = null;
@@ -668,6 +681,8 @@ function showOwnerSetup(enabled) {
 
 function applyAuthenticatedUser(user) {
   state.user = user;
+  state.serviceSoundsEnabled = user.role === "employee" && loadServiceSoundPreference(user.id);
+  updateServiceSoundButtons();
   document.getElementById("accountEmailCard").hidden = Boolean(user.emailVerified);
   document.getElementById("ownerEmailChangeCard").hidden = user.role !== "owner";
   state.profile = {
@@ -745,6 +760,103 @@ function supportsPushNotifications() {
   return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
 
+const serviceSounds = {
+  dispatched: [[660, 0, 0.11], [660, 0.19, 0.11]],
+  approved: [[523, 0, 0.13], [659, 0.14, 0.13], [784, 0.28, 0.19]],
+};
+const ServiceAudioContext = window.AudioContext || window.webkitAudioContext;
+let serviceAudioContext;
+const playedServiceSounds = new Set();
+
+function serviceSoundPreferenceKey(userId) {
+  return `minha-oficina-service-sounds:${userId}`;
+}
+
+function loadServiceSoundPreference(userId) {
+  try {
+    return localStorage.getItem(serviceSoundPreferenceKey(userId)) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function updateServiceSoundButtons() {
+  const visible = state.user?.role === "employee" && Boolean(ServiceAudioContext) && !androidPushRegistered;
+  elements.toggleServiceSounds.hidden = !visible;
+  elements.toggleServiceSounds.textContent = state.serviceSoundsEnabled ? "Desativar sons de serviço" : "Ativar sons de serviço";
+  elements.testServiceSounds.hidden = !visible || !state.serviceSoundsEnabled;
+}
+
+async function resumeServiceAudio() {
+  if (!state.serviceSoundsEnabled || !ServiceAudioContext) return;
+  const context = serviceAudioContext ||= new ServiceAudioContext();
+  if (context.state !== "running") await context.resume();
+  return context;
+}
+
+function stopServiceAudio() {
+  if (!serviceAudioContext) return;
+  void serviceAudioContext.close().catch(() => {});
+  serviceAudioContext = null;
+}
+
+function playServiceSound(kind, delay = 0) {
+  const context = serviceAudioContext;
+  if (state.user?.role !== "employee" || !state.serviceSoundsEnabled || document.hidden || context?.state !== "running") return false;
+  const firstNote = context.currentTime + delay + 0.02;
+  for (const [frequency, offset, duration] of serviceSounds[kind]) {
+    const start = firstNote + offset;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(0.16, start + 0.012);
+    gain.gain.linearRampToValueAtTime(0, start + duration);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + duration);
+  }
+  return true;
+}
+
+function playServiceAlert(kind, serviceId, approvedAt, delay = 0) {
+  if (androidPushRegistered) return false;
+  const key = JSON.stringify([kind, serviceId, approvedAt || ""]);
+  if (playedServiceSounds.has(key)) return true;
+  if (!playServiceSound(kind, delay)) return false;
+  playedServiceSounds.add(key);
+  if (playedServiceSounds.size > 32) playedServiceSounds.delete(playedServiceSounds.values().next().value);
+  return true;
+}
+
+async function previewServiceSounds() {
+  try {
+    await resumeServiceAudio();
+    playServiceSound("dispatched");
+    playServiceSound("approved", 0.5);
+  } catch {
+    showToast("Não foi possível reproduzir os sons de serviço neste dispositivo.");
+  }
+}
+
+function toggleServiceSounds() {
+  if (state.user?.role !== "employee") return;
+  state.serviceSoundsEnabled = !state.serviceSoundsEnabled;
+  try {
+    const key = serviceSoundPreferenceKey(state.user.id);
+    if (state.serviceSoundsEnabled) localStorage.setItem(key, "on");
+    else localStorage.removeItem(key);
+  } catch {}
+  updateServiceSoundButtons();
+  if (state.serviceSoundsEnabled) void previewServiceSounds();
+  else stopServiceAudio();
+}
+
+function unlockServiceAudio(event) {
+  if (!event.isTrusted || !state.serviceSoundsEnabled || serviceAudioContext?.state === "running") return;
+  void resumeServiceAudio().catch(() => {});
+}
+
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = `${base64String}${padding}`.replace(/-/g, "+").replace(/_/g, "/");
@@ -792,9 +904,17 @@ async function getPushPublicKey() {
 
 async function updateNotificationButton() {
   if (!elements.enableNotificationsButton) return;
-  const visible = state.user?.role === "employee" && supportsPushNotifications();
+  const visible = state.user?.role === "employee" && (Boolean(androidPushBridge) || supportsPushNotifications());
   elements.enableNotificationsButton.hidden = !visible;
   if (!visible) return;
+
+  if (androidPushBridge) {
+    elements.enableNotificationsButton.textContent = "Ativar notificações no Android";
+    elements.enableNotificationsButton.disabled = false;
+    androidPushUser = state.user;
+    androidPushBridge.postMessage("status");
+    return;
+  }
 
   if (Notification.permission === "granted") {
     elements.enableNotificationsButton.textContent = "Notificações ativadas";
@@ -811,6 +931,11 @@ async function updateNotificationButton() {
 }
 
 async function enablePushNotifications() {
+  if (androidPushBridge) {
+    androidPushUser = state.user;
+    androidPushBridge.postMessage("enable");
+    return;
+  }
   if (!supportsPushNotifications()) {
     showToast("Este navegador não suporta notificações do app.");
     return;
@@ -831,7 +956,7 @@ async function enablePushNotifications() {
 }
 
 async function syncPushSubscription() {
-  if (!supportsPushNotifications() || state.user?.role !== "employee" || Notification.permission !== "granted") {
+  if (androidPushBridge || !supportsPushNotifications() || state.user?.role !== "employee" || Notification.permission !== "granted") {
     return;
   }
   const registration = await navigator.serviceWorker.ready;
@@ -863,6 +988,35 @@ async function syncPushSubscriptionQuietly() {
   } catch {
     // A tela continua funcionando; o usuário ainda pode tocar em "Notificações ativadas" para tentar novamente.
   }
+}
+
+if (androidPushBridge) {
+  androidPushBridge.onmessage = async (event) => {
+    const user = androidPushUser;
+    if (user !== state.user || user?.role !== "employee") return;
+    const { status, token } = JSON.parse(event.data);
+    const button = elements.enableNotificationsButton;
+    if (status !== "ready") {
+      androidPushRegistered = false;
+      updateServiceSoundButtons();
+      button.textContent = status === "denied" ? "Permitir notificações no Android" : "Ativar notificações no Android";
+      if (status === "denied") showToast("Verifique a permissão de notificações nas configurações do Android.");
+      return;
+    }
+    try {
+      await api("/api/push/android/subscribe", { method: "POST", body: JSON.stringify({ token }) });
+      if (user !== state.user) return;
+      androidPushRegistered = true;
+      updateServiceSoundButtons();
+      button.textContent = "Notificações do Android ativadas";
+    } catch (error) {
+      if (user !== state.user) return;
+      androidPushRegistered = false;
+      updateServiceSoundButtons();
+      button.textContent = "Ativar notificações no Android";
+      showToast(error.message);
+    }
+  };
 }
 
 function openAccountEmailLink() {
@@ -3704,14 +3858,16 @@ async function fetchServicesUpdate() {
     if (JSON.stringify(state.services.all) !== JSON.stringify(previous.all)) renderPlateSearchResults();
     if (JSON.stringify(state.services.history) !== JSON.stringify(previous.history)) renderServiceHistory();
     renderEmployeeServices();
-    const newPending = state.services.mine.some((service) =>
+    const newPending = state.services.mine.find((service) =>
       service.status === "pending" && !previous.mine.some((item) => item.id === service.id && item.status === "pending"));
-    const newApproval = state.services.mine.some((service) =>
+    const newApproval = state.services.mine.find((service) =>
       service.status === "approval_granted" && !previous.mine.some((item) => item.id === service.id && item.approvedAt === service.approvedAt));
     const newPause = state.services.active.find((service) => ["approval_paused", "paused"].includes(service.status)
       && service.managerId === user.id
       && !previous.active.some((item) => item.id === service.id && item.status === service.status
         && item.approvalPausedAt === service.approvalPausedAt && item.pausedAt === service.pausedAt));
+    const playedPending = newPending && playServiceAlert("dispatched", newPending.id);
+    if (newApproval) playServiceAlert("approved", newApproval.id, newApproval.approvedAt, playedPending ? 0.5 : 0);
     if (newPause) {
       const label = newPause.status === "approval_paused" ? "serviço pausado para aprovação" : "serviço pausado";
       showToast(`${newPause.title}: ${label}.`);
@@ -4497,6 +4653,12 @@ document.addEventListener("visibilitychange", handleAppVisibility);
 document.getElementById("retryConnection").addEventListener("click", resumeApp);
 navigator.serviceWorker?.addEventListener("message", (event) => {
   if (event.data?.type === "refresh-services") void resumeApp();
+  if (event.data?.type === "play-service-alert" && event.data.recipientId === state.user?.id) {
+    const { sound, serviceId, approvedAt } = event.data;
+    const played = ["dispatched", "approved"].includes(sound) && playServiceAlert(sound, serviceId, approvedAt);
+    event.ports[0]?.postMessage(played);
+    void resumeApp();
+  }
 });
 elements.logoutButton.addEventListener("click", logout);
 elements.installButton.addEventListener("click", installApp);
@@ -4504,6 +4666,10 @@ for (const id of ["closeInstallApp", "doneInstallApp"]) {
   document.getElementById(id).addEventListener("click", () => document.getElementById("installAppDialog").close());
 }
 elements.enableNotificationsButton.addEventListener("click", enablePushNotifications);
+elements.toggleServiceSounds.addEventListener("click", toggleServiceSounds);
+elements.testServiceSounds.addEventListener("click", previewServiceSounds);
+document.addEventListener("click", unlockServiceAudio);
+document.addEventListener("keydown", unlockServiceAudio);
 elements.openTvButton.addEventListener("click", () => {
   const suffix = state.user?.organizationSlug ? `?org=${encodeURIComponent(state.user.organizationSlug)}` : "";
   window.open(`/tv${suffix}`, "_blank", "noopener");

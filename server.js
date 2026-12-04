@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const webPush = require("web-push");
+const androidPush = require("./android-push");
 const { createPostgresStorage, StorageConflictError, StorageUnavailableError } = require("./postgres-storage");
 const { renderServicePdf } = require("./service-pdf");
 const { explainObdCode } = require("./obd-explanation");
@@ -509,12 +510,12 @@ function normalizeSubscription(subscription) {
   };
 }
 
-async function sendPushToUser(store, userId, payload) {
+async function sendWebPushToUser(store, userId, payload) {
   const subscriptions = store.push?.subscriptions || [];
   const targets = subscriptions.filter((item) => item.userId === userId);
   if (!targets.length) return false;
   await configureWebPush(store);
-  const message = JSON.stringify(payload);
+  const message = JSON.stringify({ ...payload, recipientId: userId });
   const failedEndpoints = new Set();
   const results = await Promise.all(
     targets.map(async (item) => {
@@ -535,6 +536,34 @@ async function sendPushToUser(store, userId, payload) {
     await writeStore(currentStore);
   }
   return results.includes(true);
+}
+
+async function sendAndroidPushToUser(store, userId, payload) {
+  if (!androidPush.enabled) return false;
+  const targets = Object.entries(store.authSessions || {}).filter(([, session]) =>
+    session.userId === userId && session.expiresAt > Date.now() && session.androidPushToken);
+  const results = await Promise.all(targets.map(([, session]) => androidPush.send(session.androidPushToken, payload)));
+  if (results.includes("unregistered")) {
+    const currentStore = await readStore();
+    let changed = false;
+    for (const [index, [digest, target]] of targets.entries()) {
+      const session = currentStore.authSessions?.[digest];
+      if (results[index] === "unregistered" && session?.androidPushToken === target.androidPushToken) {
+        delete session.androidPushToken;
+        changed = true;
+      }
+    }
+    if (changed) await writeStore(currentStore);
+  }
+  return results.includes("sent");
+}
+
+async function sendPushToUser(store, userId, payload) {
+  const results = await Promise.allSettled([
+    sendWebPushToUser(store, userId, payload),
+    sendAndroidPushToUser(store, userId, payload),
+  ]);
+  return results.some((result) => result.status === "fulfilled" && result.value);
 }
 
 function normalizeEmail(value) {
@@ -1829,7 +1858,7 @@ async function handleApi(request, response, pathname) {
   if (request.method === "GET" && pathname === "/api/health") {
     if (postgresStorage) await postgresStorage.check();
     response.setHeader("Cache-Control", "no-store");
-    sendJson(response, 200, { ok: true, storage: storageBackend });
+    sendJson(response, 200, { ok: true, storage: storageBackend, androidPushConfigured: androidPush.enabled });
     return;
   }
   if (request.method === "GET" && pathname === "/api/tv") {
@@ -2447,6 +2476,33 @@ async function handleApi(request, response, pathname) {
   if (request.method === "GET" && pathname === "/api/push/public-key") {
     const keys = await configureWebPush(context.store);
     sendJson(response, 200, { publicKey: keys.publicKey });
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/push/android/subscribe") {
+    if (context.user.role !== "employee") {
+      sendJson(response, 403, { error: "Notificações de serviço disponíveis para mecânicos da oficina." });
+      return;
+    }
+    if (!androidPush.enabled) {
+      sendJson(response, 503, { error: "As notificações nativas ainda não foram configuradas no servidor." });
+      return;
+    }
+    const { token } = await readJsonBody(request);
+    if (typeof token !== "string" || !/^[A-Za-z0-9:_-]{20,4096}$/.test(token)) {
+      sendJson(response, 400, { error: "Registro de notificação Android inválido." });
+      return;
+    }
+    const sessions = context.store.authSessions;
+    const activeSession = sessions[context.session.digest];
+    if (activeSession.androidPushToken !== token) {
+      for (const session of Object.values(sessions)) {
+        if (session.androidPushToken === token) delete session.androidPushToken;
+      }
+      activeSession.androidPushToken = token;
+      await writeStore(context.store);
+    }
+    sendJson(response, 200, { ok: true });
     return;
   }
 
@@ -3206,6 +3262,7 @@ async function handleApi(request, response, pathname) {
       body: `${context.user.name} enviou: ${title}`,
       url: "/",
       serviceId: service.id,
+      sound: "dispatched",
     }).catch(() => {});
     sendJson(response, 201, servicesPayload(context.store, context.user));
     return;
@@ -3454,6 +3511,8 @@ async function handleApi(request, response, pathname) {
         body: `${service.title}. Abra o Minha Oficina para retomar.`,
         url: "/",
         serviceId: service.id,
+        sound: "approved",
+        approvedAt: service.approvedAt,
         alert: true,
       }).catch(() => false);
       sendJson(response, 200, { ...servicesPayload(await readStore(), context.user), notificationSent });

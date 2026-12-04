@@ -2089,6 +2089,16 @@ select {
   margin-bottom: 10px;
 }
 
+.service-sound-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.service-sound-actions:has(button:not([hidden])) {
+  margin-bottom: 12px;
+}
+
 .attendance-control-card {
   display: grid;
   gap: 10px;

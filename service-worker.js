@@ -1,11 +1,11 @@
 const CACHE_PREFIX = "minha-oficina-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v90`;
+const CACHE_NAME = `${CACHE_PREFIX}v91`;
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/styles.css?v=89",
+  "/styles.css?v=90",
   "/styles.css?v=46",
-  "/app.js?v=89",
+  "/app.js?v=90",
   "/tv",
   "/tv.html",
   "/tv.css?v=46",
@@ -62,6 +62,36 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(fetchShell(request, url, fallback));
 });
 
+async function playAlertInForeground(data) {
+  if (!["dispatched", "approved"].includes(data.sound) || !data.recipientId || !data.serviceId) return false;
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const openApp = windows.find((client) => {
+    const url = new URL(client.url);
+    return client.focused && client.visibilityState === "visible" && url.origin === self.location.origin
+      && ["/", "/index.html"].includes(url.pathname);
+  });
+  if (!openApp) return false;
+  const channel = new MessageChannel();
+  let timeout;
+  const played = new Promise((resolve) => {
+    timeout = setTimeout(() => resolve(false), 350);
+    channel.port1.onmessage = (event) => resolve(event.data === true);
+  });
+  try {
+    openApp.postMessage({
+      type: "play-service-alert",
+      recipientId: data.recipientId,
+      serviceId: data.serviceId,
+      sound: data.sound,
+      approvedAt: data.approvedAt,
+    }, [channel.port2]);
+    return await played;
+  } finally {
+    clearTimeout(timeout);
+    channel.port1.close();
+  }
+}
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -80,7 +110,10 @@ self.addEventListener("push", (event) => {
     },
   };
   if (data.alert === true) options.silent = false;
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(playAlertInForeground(data).catch(() => false).then((played) => {
+    if (played) options.silent = true;
+    return self.registration.showNotification(title, options);
+  }));
 });
 
 self.addEventListener("notificationclick", (event) => {

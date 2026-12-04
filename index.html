@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=89" />
+    <link rel="stylesheet" href="/styles.css?v=90" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -870,6 +870,10 @@
             </div>
             <div class="card team-card service-inbox-card">
               <h3>Serviços recebidos</h3>
+              <div class="service-sound-actions">
+                <button class="button button-secondary" id="toggleServiceSounds" type="button" hidden>Ativar sons de serviço</button>
+                <button class="button button-secondary" id="testServiceSounds" type="button" hidden>Testar sons</button>
+              </div>
               <div class="service-list" id="employeeServicesList"></div>
             </div>
           </div>
@@ -1186,6 +1190,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=89"></script>
+    <script src="/app.js?v=90"></script>
   </body>
 </html>

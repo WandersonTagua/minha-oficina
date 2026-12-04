@@ -36,6 +36,54 @@ test("tocar na notificação atualiza a janela do app sem recarregar formulário
   assert.deepEqual(calls, ["refresh-services", "focus"]);
 });
 
+test("o push só silencia o aviso do sistema quando a janela ativa confirma o som", async () => {
+  const listeners = new Map();
+  const notificationOptions = [];
+  const origin = "https://oficina.example";
+  let played = true;
+  const client = {
+    url: origin + "/",
+    focused: true,
+    visibilityState: "visible",
+    postMessage(data, [reply]) {
+      assert.equal(data.type, "play-service-alert");
+      assert.equal(data.sound, "approved");
+      assert.equal(data.recipientId, "mechanic-1");
+      reply.postMessage(played);
+      reply.close();
+    },
+  };
+  const self = {
+    location: { origin },
+    addEventListener(type, listener) { listeners.set(type, listener); },
+    clients: { async matchAll() { return [client]; } },
+    registration: {
+      async showNotification(title, options) { notificationOptions.push([title, options.silent]); },
+    },
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../service-worker.js"), "utf8"), {
+    self, URL, MessageChannel, setTimeout, clearTimeout,
+  });
+  async function push() {
+    let completed;
+    listeners.get("push")({
+      data: { json: () => ({ title: "Serviço aprovado", serviceId: "service-1", recipientId: "mechanic-1", sound: "approved", alert: true }) },
+      waitUntil(promise) { completed = promise; },
+    });
+    await completed;
+  }
+  await push();
+  played = false;
+  await push();
+  client.visibilityState = "hidden";
+  await push();
+  assert.deepEqual(notificationOptions, [
+    ["Serviço aprovado", true],
+    ["Serviço aprovado", false],
+    ["Serviço aprovado", false],
+  ]);
+});
+
 test("o service worker preserva o app salvo quando o servidor está indisponível", async () => {
   const origin = "https://oficina.example";
   const listeners = new Map();
@@ -49,7 +97,7 @@ test("o service worker preserva o app salvo quando o servidor está indisponíve
     fetch: async () => network,
     caches: {
       async match(fallback) {
-        return fallback === "/" ? savedPage : fallback.url?.endsWith("/app.js?v=89") ? savedScript : undefined;
+        return fallback === "/" ? savedPage : fallback.url?.endsWith("/app.js?v=90") ? savedScript : undefined;
       },
       async open() {
         return { async put(request) { writes.push(request.url); } };
@@ -68,13 +116,13 @@ test("o service worker preserva o app salvo quando o servidor está indisponíve
   assert.deepEqual(writes, []);
 
   network = new Response("<html>Erro temporário</html>", { headers: { "Content-Type": "text/html" } });
-  assert.equal(await shellFetch("/app.js?v=89", "script"), savedScript);
-  assert.equal((await shellFetch("/styles.css?v=89", "style")).type, "error");
+  assert.equal(await shellFetch("/app.js?v=90", "script"), savedScript);
+  assert.equal((await shellFetch("/styles.css?v=90", "style")).type, "error");
   assert.deepEqual(writes, []);
 
   network = new Response("const app = false;", { headers: { "Content-Type": "text/javascript" } });
-  assert.equal(await shellFetch("/app.js?v=89", "script"), network);
-  assert.deepEqual(writes, [origin + "/app.js?v=89"]);
+  assert.equal(await shellFetch("/app.js?v=90", "script"), network);
+  assert.deepEqual(writes, [origin + "/app.js?v=90"]);
   assert.equal(shellFetch("/api/auth/me", ""), undefined);
   assert.equal(shellFetch("/media/foto.png", "image"), undefined);
 });

@@ -365,13 +365,55 @@ test("fluxos críticos da oficina", async (context) => {
       body: "Diagnóstico eletrônico. Abra o Minha Oficina para retomar.",
       url: "/",
       serviceId,
+      sound: "approved",
+      approvedAt: service.approvedAt,
       alert: true,
+      recipientId: mechanicId,
     });
     assert.equal((await serviceAction("approve", managerCookie)).response.status, 409);
     assert.equal(push.mock.calls.length, 1);
     const resumed = await serviceAction("resume", mechanicCookie);
     assert.equal(resumed.response.status, 200);
     assert.equal(resumed.body.mine[0].status, "running");
+  });
+
+  await context.test("o aviso Android fica vinculado à sessão do mecânico", async (pushTest) => {
+    const androidPush = require("../android-push");
+    const previousConfiguration = androidPush.enabled;
+    androidPush.enabled = true;
+    pushTest.after(() => { androidPush.enabled = previousConfiguration; });
+    const delivery = pushTest.mock.method(androidPush, "send", async () => "sent");
+    pushTest.mock.method(require("web-push"), "sendNotification", async () => { throw new Error("indisponível"); });
+    const androidCookie = (await login(baseUrl, "wanderson@mecanico.teste", "12345678")).cookie;
+    const subscribe = (cookie, token) => request(baseUrl, "/api/push/android/subscribe", {
+      method: "POST",
+      cookie,
+      body: { token },
+    });
+    const registrationToken = "firebase_registration_token_for_test";
+    assert.equal((await subscribe(managerCookie, registrationToken)).response.status, 403);
+    assert.equal((await subscribe(androidCookie, "invalido")).response.status, 400);
+    assert.equal((await subscribe(androidCookie, registrationToken)).response.status, 200);
+    const backup = await request(baseUrl, "/api/backup/export", { cookie: ownerCookie });
+    assert.ok(!JSON.stringify(backup.body).includes(registrationToken));
+
+    const serviceAction = (action, cookie) => request(baseUrl, `/api/services/${serviceId}/${action}`, { method: "POST", cookie });
+    assert.equal((await serviceAction("pause-approval", mechanicCookie)).response.status, 200);
+    const approved = await serviceAction("approve", managerCookie);
+    assert.equal(approved.response.status, 200);
+    assert.equal(approved.body.notificationSent, true);
+    assert.equal(delivery.mock.calls.length, 1);
+    const [target, payload] = delivery.mock.calls[0].arguments;
+    assert.equal(target, registrationToken);
+    assert.equal(payload.sound, "approved");
+    assert.equal(payload.serviceId, serviceId);
+
+    assert.equal((await request(baseUrl, "/api/auth/logout", { method: "POST", cookie: androidCookie })).response.status, 200);
+    assert.equal((await serviceAction("resume", mechanicCookie)).response.status, 200);
+    assert.equal((await serviceAction("pause-approval", mechanicCookie)).response.status, 200);
+    assert.equal((await serviceAction("approve", managerCookie)).body.notificationSent, false);
+    assert.equal(delivery.mock.calls.length, 1);
+    assert.equal((await serviceAction("resume", mechanicCookie)).response.status, 200);
   });
 
   await context.test("usuário troca a própria senha", async () => {
