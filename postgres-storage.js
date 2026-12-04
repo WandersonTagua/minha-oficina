@@ -32,8 +32,12 @@ function createPostgresStorage(connectionString, createEmptyStore) {
     url.searchParams.set("sslmode", "verify-full");
     url.searchParams.delete("uselibpqcompat");
   }
-  const pool = new Pool({ connectionString: url.href, ...(ssl && { ssl }), max: 4, connectionTimeoutMillis: 8000 });
+  const connection = { connectionString: url.href, ...(ssl && { ssl }) };
+  const pool = new Pool({ ...connection, max: 4, connectionTimeoutMillis: 8000 });
+  // A lookup may hold an advisory lock while the external provider responds.
+  const vehicleLookupPool = new Pool({ ...connection, max: 4, connectionTimeoutMillis: 12000 });
   pool.on("error", (error) => console.error("PostgreSQL: conexão inativa perdida", error.code || "sem código"));
+  vehicleLookupPool.on("error", (error) => console.error("PostgreSQL: conexão de consulta de placa perdida", error.code || "sem código"));
   const revisions = new WeakMap();
   let setup;
   let serviceView;
@@ -87,11 +91,22 @@ function createPostgresStorage(connectionString, createEmptyStore) {
             reported bigint NOT NULL,
             PRIMARY KEY (month, provider, model, outcome)
           );
+          CREATE TABLE IF NOT EXISTS minha_oficina_dev.notification_outbox (
+            id uuid PRIMARY KEY,
+            user_id text NOT NULL,
+            payload jsonb NOT NULL,
+            attempts integer NOT NULL DEFAULT 0,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            available_at timestamptz NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS notification_outbox_available
+            ON minha_oficina_dev.notification_outbox (available_at, created_at);
           ALTER TABLE minha_oficina_dev.app_state ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.media ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.vehicle_lookup ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.obd_explanations ENABLE ROW LEVEL SECURITY;
           ALTER TABLE minha_oficina_dev.api_usage_monthly ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE minha_oficina_dev.notification_outbox ENABLE ROW LEVEL SECURITY;
         `);
         await client.query(
           "INSERT INTO minha_oficina_dev.app_state (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
@@ -150,17 +165,53 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         }
       });
     },
-    async write(store) {
+    async write(store, notification) {
       return run(async () => {
-        const { rows } = await pool.query(`
+        const values = [JSON.stringify(store), revisions.get(store)];
+        const save = `
           UPDATE minha_oficina_dev.app_state
           SET payload = $1::jsonb, revision = revision + 1
           WHERE id = 1 AND revision = $2
           RETURNING revision
-        `, [JSON.stringify(store), revisions.get(store)]);
+        `;
+        const { rows } = notification ? await pool.query(`
+          WITH saved AS (${save}), queued AS (
+            INSERT INTO minha_oficina_dev.notification_outbox (id, user_id, payload)
+            SELECT $3::uuid, $4, $5::jsonb FROM saved
+            RETURNING id
+          )
+          SELECT revision FROM saved CROSS JOIN queued
+        `, [...values, notification.id, notification.userId, JSON.stringify(notification.payload)])
+          : await pool.query(save, values);
         if (!rows.length) throw new StorageConflictError();
         revisions.set(store, rows[0].revision);
       });
+    },
+    async claimNotifications() {
+      await initialize();
+      const { rows } = await run(() => pool.query(`
+        WITH pending AS (
+          SELECT id FROM minha_oficina_dev.notification_outbox
+          WHERE available_at <= now()
+          ORDER BY available_at, created_at
+          LIMIT 4 FOR UPDATE SKIP LOCKED
+        )
+        UPDATE minha_oficina_dev.notification_outbox AS job
+        SET available_at = now() + interval '90 seconds', attempts = job.attempts + 1
+        FROM pending WHERE job.id = pending.id
+        RETURNING job.id, job.user_id AS "userId", job.payload, job.attempts, job.created_at AS "createdAt"
+      `));
+      return rows;
+    },
+    async settleNotification(job, channels) {
+      await run(() => channels.length
+        ? pool.query(`
+          UPDATE minha_oficina_dev.notification_outbox
+          SET available_at = now() + ($3::integer * interval '1 second'),
+              payload = jsonb_set(payload, '{channels}', $4::jsonb)
+          WHERE id = $1 AND attempts = $2
+        `, [job.id, job.attempts, 10 * job.attempts, JSON.stringify(channels)])
+        : pool.query("DELETE FROM minha_oficina_dev.notification_outbox WHERE id = $1 AND attempts = $2", [job.id, job.attempts]));
     },
     async lookupVehicle(plate, consult) {
       await initialize();
@@ -168,7 +219,7 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         const lookup = "SELECT payload FROM minha_oficina_dev.vehicle_lookup WHERE plate = $1";
         const { rows: [cached] } = await pool.query(lookup, [plate]);
         if (cached) return { vehicle: cached.payload, cached: true };
-        const client = await pool.connect();
+        const client = await vehicleLookupPool.connect();
         try {
           await client.query("BEGIN");
           await client.query("SELECT pg_advisory_xact_lock(hashtext('minha_oficina_vehicle_lookup'), hashtext($1))", [plate]);

@@ -2,6 +2,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { setTimeout: wait } = require("node:timers/promises");
 const webPush = require("web-push");
 const androidPush = require("./android-push");
 const { createPostgresStorage, StorageConflictError, StorageUnavailableError } = require("./postgres-storage");
@@ -320,8 +321,8 @@ function migrateStore(store) {
   return changed;
 }
 
-async function writeStore(store) {
-  if (postgresStorage) return postgresStorage.write(store);
+async function writeStore(store, notification) {
+  if (postgresStorage) return postgresStorage.write(store, notification);
   writeJsonFile(dataFile, store);
 }
 
@@ -520,7 +521,7 @@ async function sendWebPushToUser(store, userId, payload) {
   const results = await Promise.all(
     targets.map(async (item) => {
       try {
-        await webPush.sendNotification(item.subscription, message);
+        await webPush.sendNotification(item.subscription, message, { timeout: 5000 });
         return true;
       } catch (error) {
         if ([400, 403, 404, 410].includes(error.statusCode)) failedEndpoints.add(item.subscription.endpoint);
@@ -529,11 +530,15 @@ async function sendWebPushToUser(store, userId, payload) {
     }),
   );
   if (failedEndpoints.size) {
-    const currentStore = await readStore();
-    currentStore.push.subscriptions = currentStore.push.subscriptions.filter(
-      (item) => item.userId !== userId || !failedEndpoints.has(item.subscription.endpoint),
-    );
-    await writeStore(currentStore);
+    try {
+      const currentStore = await readStore();
+      currentStore.push.subscriptions = currentStore.push.subscriptions.filter(
+        (item) => item.userId !== userId || !failedEndpoints.has(item.subscription.endpoint),
+      );
+      await writeStore(currentStore);
+    } catch {
+      // An outdated subscription can be cleaned up on the next delivery.
+    }
   }
   return results.includes(true);
 }
@@ -544,16 +549,20 @@ async function sendAndroidPushToUser(store, userId, payload) {
     session.userId === userId && session.expiresAt > Date.now() && session.androidPushToken);
   const results = await Promise.all(targets.map(([, session]) => androidPush.send(session.androidPushToken, payload)));
   if (results.includes("unregistered")) {
-    const currentStore = await readStore();
-    let changed = false;
-    for (const [index, [digest, target]] of targets.entries()) {
-      const session = currentStore.authSessions?.[digest];
-      if (results[index] === "unregistered" && session?.androidPushToken === target.androidPushToken) {
-        delete session.androidPushToken;
-        changed = true;
+    try {
+      const currentStore = await readStore();
+      let changed = false;
+      for (const [index, [digest, target]] of targets.entries()) {
+        const session = currentStore.authSessions?.[digest];
+        if (results[index] === "unregistered" && session?.androidPushToken === target.androidPushToken) {
+          delete session.androidPushToken;
+          changed = true;
+        }
       }
+      if (changed) await writeStore(currentStore);
+    } catch {
+      // Keep a delivery that succeeded even if cleaning an expired registration fails.
     }
-    if (changed) await writeStore(currentStore);
   }
   return results.includes("sent");
 }
@@ -564,6 +573,70 @@ async function sendPushToUser(store, userId, payload) {
     sendAndroidPushToUser(store, userId, payload),
   ]);
   return results.some((result) => result.status === "fulfilled" && result.value);
+}
+
+const pushSenders = {
+  web: sendWebPushToUser,
+  android: sendAndroidPushToUser,
+};
+
+function pushChannelsForUser(store, userId) {
+  const channels = [];
+  if ((store.push?.subscriptions || []).some((item) => item.userId === userId)) channels.push("web");
+  if (androidPush.enabled && Object.values(store.authSessions || {}).some((session) =>
+    session.userId === userId && session.expiresAt > Date.now() && session.androidPushToken)) channels.push("android");
+  return channels;
+}
+
+async function saveServiceAndNotification(request, store, userId, payload) {
+  const deferred = postgresStorage && request.headers["x-oficina-notifications"] === "queued";
+  if (deferred) {
+    const channels = pushChannelsForUser(store, userId);
+    const job = channels.length ? { id: crypto.randomUUID(), userId, payload: { ...payload, channels } } : undefined;
+    await writeStore(store, job);
+    return { notificationQueued: Boolean(job) };
+  }
+  await writeStore(store);
+  return { notificationSent: await sendPushToUser(store, userId, payload).catch(() => false) };
+}
+
+let drainingNotifications = false;
+let notificationTimer;
+
+async function drainNotifications() {
+  if (!postgresStorage || drainingNotifications || !server.listening) return;
+  drainingNotifications = true;
+  try {
+    for (let batch = 0; batch < 3 && server.listening; batch += 1) {
+      const jobs = await postgresStorage.claimNotifications();
+      if (!jobs.length) break;
+      const store = await readStore({ strict: true });
+      await Promise.all(jobs.map(async (job) => {
+        const { channels, ...payload } = job.payload;
+        const { serviceId, sound, approvedAt } = payload;
+        const user = store.users.find((item) => item.id === job.userId && item.role === "employee" && item.active !== false);
+        const service = store.services.find((item) => item.id === serviceId && item.mechanicId === job.userId);
+        const relevant = sound === "dispatched" ? service?.status === "pending"
+          : sound === "approved" && service?.status === "approval_granted" && service.approvedAt === approvedAt;
+        const expired = Date.now() - new Date(job.createdAt).getTime() >= 5 * 60_000;
+        if (expired || job.attempts > 3 || !user || !relevant ||
+          subscriptionAccessError(findOrganization(store, user.organizationId))) {
+          await postgresStorage.settleNotification(job, []);
+          return;
+        }
+        const pending = pushChannelsForUser(store, job.userId).filter((channel) => channels.includes(channel));
+        const outcomes = await Promise.allSettled(pending.map((channel) => pushSenders[channel](store, job.userId, payload)));
+        const retry = job.attempts < 3
+          ? pending.filter((_, index) => outcomes[index].status !== "fulfilled" || !outcomes[index].value)
+          : [];
+        await postgresStorage.settleNotification(job, retry);
+      }));
+    }
+  } catch (error) {
+    console.warn("Fila de notificações: nova tentativa após falha", error.code || "indisponível");
+  } finally {
+    drainingNotifications = false;
+  }
 }
 
 function normalizeEmail(value) {
@@ -1379,6 +1452,8 @@ function projectServiceStore(store) {
     users: store.users,
     organizations: store.organizations,
     attendance: store.attendance,
+    registrationInvites: store.registrationInvites,
+    tv: store.tv,
     services: store.services.map((service) => ({
       ...service,
       dashboardPhoto: Boolean(service.dashboardPhoto),
@@ -1773,8 +1848,11 @@ function sendJsonDownload(response, fileName, body) {
   response.end(JSON.stringify(body, null, 2));
 }
 
+const requestBodies = new WeakMap();
+
 function readJsonBody(request) {
-  return new Promise((resolve, reject) => {
+  if (requestBodies.has(request)) return requestBodies.get(request);
+  const promise = new Promise((resolve, reject) => {
     let body = "";
     request.on("data", (chunk) => {
       body += chunk;
@@ -1792,6 +1870,8 @@ function readJsonBody(request) {
     });
     request.on("error", reject);
   });
+  requestBodies.set(request, promise);
+  return promise;
 }
 
 function readBinaryBody(request, maxBytes = 120_000_000) {
@@ -1812,12 +1892,14 @@ function readBinaryBody(request, maxBytes = 120_000_000) {
   });
 }
 
+function readServiceView() {
+  const loadStore = () => readStore({ strict: true });
+  return postgresStorage ? postgresStorage.readServiceView(loadStore, projectServiceStore) : loadStore();
+}
+
 async function requireUser(request, response, compact = false) {
   const digest = requestSessionDigest(request);
-  const loadStore = () => readStore({ strict: true });
-  const store = !digest ? null : compact && postgresStorage
-    ? await postgresStorage.readServiceView(loadStore, projectServiceStore)
-    : await loadStore();
+  const store = !digest ? null : await (compact ? readServiceView() : readStore({ strict: true }));
   const session = store && getSession(store, digest);
   if (!session) {
     sendJson(response, 401, { code: "session_required", error: "Faça login para continuar." });
@@ -1935,7 +2017,7 @@ async function handleApi(request, response, pathname) {
     return;
   }
   if (request.method === "GET" && pathname === "/api/tv") {
-    const store = await readStore();
+    const store = await readServiceView();
     const params = new URL(request.url, `http://${request.headers.host}`).searchParams;
     const organization = (store.organizations || []).find((item) => item.slug === params.get("org"));
     const tv = { ...(organization?.tv || store.tv || createEmptyStore().tv) };
@@ -2305,14 +2387,14 @@ async function handleApi(request, response, pathname) {
   }
 
   if (request.method === "GET" && pathname === "/api/auth/me") {
-    const context = await requireUser(request, response);
+    const context = await requireUser(request, response, true);
     if (context) sendJson(response, 200, { user: publicUser(context.user, context.store) });
     return;
   }
 
   const compactServices = request.headers["x-oficina-services-view"] === "compact";
   const compactRead = request.method === "GET" && (
-    ["/api/services/records", "/api/services/suggestions", "/api/services/sales"].includes(pathname) ||
+    ["/api/services/records", "/api/services/suggestions", "/api/services/sales", "/api/team", "/api/tools"].includes(pathname) ||
     (compactServices && ["/api/services", "/api/attendance"].includes(pathname))
   );
   const context = await requireUser(request, response, compactRead);
@@ -3366,15 +3448,17 @@ async function handleApi(request, response, pathname) {
       timeLog: {},
     };
     context.store.services.push(service);
-    await writeStore(context.store);
-    await sendPushToUser(context.store, mechanic.id, {
+    const notification = await saveServiceAndNotification(request, context.store, mechanic.id, {
       title: "Novo serviço recebido",
       body: `${context.user.name} enviou: ${title}`,
       url: "/",
       serviceId: service.id,
       sound: "dispatched",
-    }).catch(() => {});
-    sendJson(response, 201, serviceResponse());
+    });
+    const services = serviceResponse();
+    if (typeof notification.notificationQueued === "boolean") services.notificationQueued = notification.notificationQueued;
+    sendJson(response, 201, services);
+    if (notification.notificationQueued) void drainNotifications();
     return;
   }
 
@@ -3639,8 +3723,7 @@ async function handleApi(request, response, pathname) {
       service.approvedAt = new Date().toISOString();
       service.timeLog ||= {};
       service.timeLog.approvedAt = service.approvedAt;
-      await writeStore(context.store);
-      const notificationSent = await sendPushToUser(context.store, service.mechanicId, {
+      const notification = await saveServiceAndNotification(request, context.store, service.mechanicId, {
         title: "Serviço aprovado pelo cliente",
         body: `${service.title}. Abra o Minha Oficina para retomar.`,
         url: "/",
@@ -3648,8 +3731,9 @@ async function handleApi(request, response, pathname) {
         sound: "approved",
         approvedAt: service.approvedAt,
         alert: true,
-      }).catch(() => false);
-      sendJson(response, 200, { ...serviceResponse(await readStore()), notificationSent });
+      });
+      sendJson(response, 200, { ...serviceResponse(), ...notification });
+      if (notification.notificationQueued) void drainNotifications();
       return;
     }
   }
@@ -3877,6 +3961,24 @@ async function serveStatic(request, response, pathname) {
   });
 }
 
+async function handleApiRequest(request, response, pathname) {
+  const method = request.method;
+  const retrySave = Boolean(postgresStorage) && (
+    (method === "POST" && /^\/api\/(?:attendance\/check-(?:in|out)|services(?:\/start|\/[^/]+\/(?:accept|reject|update|resume|pause-approval|approve|finish))?)$/.test(pathname)) ||
+    (["PATCH", "DELETE"].includes(method) && /^\/api\/services\/[^/]+\/history$/.test(pathname))
+  );
+  if (!retrySave) return handleApi(request, response, pathname);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await handleApi(request, response, pathname);
+    } catch (error) {
+      if (!(error instanceof StorageConflictError) || attempt >= 3 || response.headersSent) throw error;
+      // Reauthorize and apply the same input to the latest revision before trying to save.
+      await wait(20 * (attempt + 1) + crypto.randomInt(20));
+    }
+  }
+}
+
 const server = http.createServer(async (request, response) => {
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("X-Frame-Options", "DENY");
@@ -3892,7 +3994,7 @@ const server = http.createServer(async (request, response) => {
   const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
   try {
     if (pathname.startsWith("/api/")) {
-      await handleApi(request, response, pathname);
+      await handleApiRequest(request, response, pathname);
     } else if (request.method === "GET" || (request.method === "HEAD" && pathname.startsWith("/media/"))) {
       await serveStatic(request, response, pathname);
     } else {
@@ -3914,6 +4016,14 @@ const server = http.createServer(async (request, response) => {
     });
   }
 });
+
+server.on("listening", () => {
+  if (!postgresStorage) return;
+  void drainNotifications();
+  notificationTimer = setInterval(drainNotifications, 5000);
+  notificationTimer.unref();
+});
+server.on("close", () => clearInterval(notificationTimer));
 
 if (require.main === module) {
   const ready = postgresStorage ? readStore({ strict: true }) : Promise.resolve();

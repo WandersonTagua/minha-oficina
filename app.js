@@ -232,7 +232,10 @@ async function api(path, options = {}) {
     ...options,
     headers: {
       "Content-Type": "application/json",
-      ...(/^\/api\/(?:services|attendance)(?:[/?]|$)/.test(path) ? { "X-Oficina-Services-View": "compact" } : {}),
+      ...(/^\/api\/(?:services|attendance)(?:[/?]|$)/.test(path) ? {
+        "X-Oficina-Services-View": "compact",
+        "X-Oficina-Notifications": "queued",
+      } : {}),
       ...(options.headers || {}),
     },
   });
@@ -4291,9 +4294,8 @@ async function approveService(serviceId, button) {
     const services = await api(`/api/services/${serviceId}/approve`, { method: "POST" });
     setServicesFromPayload(services);
     renderServices();
-    showToast(services.notificationSent
-      ? "Aprovação registrada. Notificação enviada ao mecânico."
-      : "Aprovação registrada. Não foi possível enviar a notificação ao mecânico.");
+    showToast(services.notificationQueued ? "Aprovação registrada. Aviso em fila para envio."
+      : services.notificationSent ? "Aprovação registrada. Notificação enviada ao mecânico." : "Aprovação registrada.");
   } catch (error) {
     button.disabled = false;
     showToast(error.message);
