@@ -137,6 +137,13 @@ Consultas a códigos novos têm limite de frequência para poupar a cota do proj
 
 ### Uso de APIs
 
+Na **Tabela de Óleo** do Mecânico Autônomo Premium, **Confirmar pelo chassi**
+aparece quando a pesquisa pede mais dados. A opção usa o Decodificador de Chassi
+da APIBrasil com a credencial veicular existente e requer acesso a
+consultas reais. Quando a ficha da placa contém o chassi, o servidor reaproveita
+esse dado. O Gemini recebe somente a identificação técnica. A cobrança da
+consulta por chassi segue o serviço ativo na conta da APIBrasil.
+
 No menu **Uso de APIs**, o dono acompanha por mês as chamadas ao Gemini, os
 tokens informados em `usageMetadata` e as respostas OBD2 reaproveitadas. A APIBrasil
 mostra as chamadas de placa, os resultados e o reaproveitamento de fichas pelo

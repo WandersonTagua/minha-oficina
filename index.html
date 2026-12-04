@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=92" />
+    <link rel="stylesheet" href="/styles.css?v=94" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -1070,6 +1070,43 @@
       <ol id="installAppSteps"></ol>
       <button class="button button-primary" id="doneInstallApp" type="button">Entendi</button>
     </dialog>
+    <dialog id="garageOilDialog" class="garage-calculator garage-oil-dialog" aria-labelledby="garageOilTitle">
+      <header><h2 id="garageOilTitle">Tabela de Óleo</h2><button id="closeGarageOil" type="button" aria-label="Fechar consulta de óleo">×</button></header>
+      <form id="garageOilPlateForm">
+        <label class="field">Placa do veículo
+          <input name="plate" placeholder="ABC-1234 ou ABC1D23" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+        </label>
+        <button class="button button-secondary" type="submit">Buscar veículo pela placa</button>
+      </form>
+      <form id="garageOilForm">
+        <p>Confira os dados para pesquisar o óleo de motor.</p>
+        <div class="form-grid">
+          <label class="field">Marca<input name="brand" maxlength="64" required /></label>
+          <label class="field">Modelo e versão<input name="model" maxlength="80" required /></label>
+          <label class="field">Ano-modelo<input name="year" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required /></label>
+          <label class="field">Combustível<input name="fuel" maxlength="50" /></label>
+          <label class="field field-wide">Motor ou código do motor<input name="engine" maxlength="64" placeholder="Ex.: 1.0 EA111" /></label>
+        </div>
+        <small>A pesquisa online usa a identificação técnica do veículo. Digite somente os dados acima.</small>
+        <button class="button button-primary" type="submit">Pesquisar óleo</button>
+      </form>
+      <p id="garageOilStatus" class="garage-obd-status" role="status"></p>
+      <form id="garageOilChassisForm" hidden>
+        <label class="field" id="garageOilChassisField">Chassi
+          <input name="chassis" maxlength="17" pattern="[A-HJ-NPR-Za-hj-npr-z0-9]{17}" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="17 caracteres" />
+        </label>
+        <small id="garageOilChassisHelp"></small>
+        <button class="button button-secondary" type="submit">Confirmar pelo chassi</button>
+      </form>
+      <div id="garageOilResult" class="garage-obd-result" hidden>
+        <h3>Resposta da Minha Oficina AI</h3>
+        <p id="garageOilAnswer"></p>
+        <h4>Fontes da pesquisa</h4>
+        <ul id="garageOilSources"></ul>
+        <div id="garageOilSearchSuggestions"></div>
+        <small>Confira a especificação e a quantidade no manual da versão antes de aplicar.</small>
+      </div>
+    </dialog>
     <dialog id="garageObdDialog" class="garage-calculator garage-obd-dialog" aria-labelledby="garageObdTitle">
       <header><h2 id="garageObdTitle">Códigos OBD2</h2><button id="closeGarageObd" type="button" aria-label="Fechar consulta OBD2">×</button></header>
       <form id="garageObdForm" novalidate>
@@ -1204,6 +1241,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=93"></script>
+    <script src="/app.js?v=95"></script>
   </body>
 </html>

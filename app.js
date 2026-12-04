@@ -305,6 +305,7 @@ function showAuth() {
   garageVehicleLookupForm.reset();
   garageVehicleLookupForm.querySelector("[data-lookup-vehicle]").disabled = false;
   clearGarageVehicleLookup();
+  garageOilDialog.close();
   document.getElementById("serviceHistoryEditor").close();
 }
 
@@ -4191,6 +4192,12 @@ function renderGarageVehicleLookup(details, vehicle, homolog) {
     ficha.open = true;
     details.append(ficha);
   }
+  if (!homolog && state.user?.autonomousPlan === "premium") {
+    const oil = createElement("button", "button button-secondary", "Consultar óleo deste veículo");
+    oil.type = "button";
+    oil.addEventListener("click", () => openGarageOil(vehicle));
+    details.append(oil);
+  }
   details.hidden = false;
 }
 
@@ -4640,8 +4647,219 @@ garageVehicleLookupForm.addEventListener("submit", (event) => {
   event.preventDefault();
   lookupVehicleForForm(garageVehicleLookupForm);
 });
-document.getElementById("garageOil").addEventListener("click", () => {
-  showToast("Tabela de Óleo é um recurso Premium. Disponível em breve.");
+const garageOilDialog = document.getElementById("garageOilDialog");
+const garageOilPlateForm = document.getElementById("garageOilPlateForm");
+const garageOilForm = document.getElementById("garageOilForm");
+const garageOilChassisForm = document.getElementById("garageOilChassisForm");
+const garageOilChassisField = document.getElementById("garageOilChassisField");
+const garageOilChassisHelp = document.getElementById("garageOilChassisHelp");
+const garageOilStatus = document.getElementById("garageOilStatus");
+const garageOilResult = document.getElementById("garageOilResult");
+const garageOilSuggestions = document.getElementById("garageOilSearchSuggestions").attachShadow({ mode: "open" });
+const garageOilControls = garageOilDialog.querySelectorAll("form :is(input, button)");
+let garageOilRequest = 0;
+let garageOilLookupPlate = "";
+let garageOilHasSavedChassis = false;
+let garageOilChassisConfirmed = false;
+
+function fillGarageOilVehicle(vehicle) {
+  const details = vehicle.technicalDetails || {};
+  garageOilLookupPlate = vehicle.plate || "";
+  const chassis = typeof details.chassi === "string" ? details.chassi.toUpperCase().replace(/[\s-]/g, "") : "";
+  garageOilHasSavedChassis = /^[A-HJ-NPR-Z0-9]{17}$/.test(chassis);
+  const fuel = details.combustivel?.descricao || details.combustivel;
+  const engine = [details.motor_descricao || details.motorizacao, details.codigo_motor]
+    .filter((field) => typeof field === "string").join(" ");
+  const displacement = Number(details.cilindradas);
+  const fields = {
+    brand: vehicle.brand,
+    model: typeof details.modelo_bruto === "string" ? details.modelo_bruto : vehicle.model,
+    year: String(details.ano_modelo || vehicle.year || "").match(/\b\d{4}\b/)?.[0],
+    fuel,
+    engine: engine || (displacement > 0 ? displacement + " cm³" : ""),
+  };
+  for (const [name, value] of Object.entries(fields)) {
+    const input = garageOilForm.elements[name];
+    input.value = typeof value === "string" ? value.slice(0, input.maxLength) : "";
+  }
+}
+
+function clearGarageOilResult() {
+  garageOilResult.hidden = true;
+  document.getElementById("garageOilAnswer").textContent = "";
+  document.getElementById("garageOilSources").replaceChildren();
+  garageOilSuggestions.replaceChildren();
+  garageOilSuggestions.adoptedStyleSheets = [];
+}
+
+function resetGarageOilChassis() {
+  garageOilLookupPlate = "";
+  garageOilHasSavedChassis = false;
+  garageOilChassisConfirmed = false;
+  garageOilChassisForm.reset();
+  garageOilChassisForm.hidden = true;
+}
+
+function showGarageOilChassis() {
+  garageOilChassisField.hidden = garageOilHasSavedChassis;
+  garageOilChassisForm.elements.chassis.required = !garageOilHasSavedChassis;
+  garageOilChassisHelp.textContent = garageOilHasSavedChassis
+    ? "Usa o chassi da ficha do veículo. A consulta pode consumir créditos da APIBrasil."
+    : "O Decodificador de Chassi pode consumir créditos da APIBrasil.";
+  garageOilChassisForm.hidden = false;
+}
+
+function openGarageOil(vehicle) {
+  if (state.user?.autonomousPlan !== "premium") {
+    showToast("A Tabela de Óleo está disponível no plano Premium.");
+    return;
+  }
+  garageOilRequest += 1;
+  garageOilForm.reset();
+  garageOilPlateForm.reset();
+  resetGarageOilChassis();
+  clearGarageOilResult();
+  garageOilStatus.textContent = "";
+  garageOilStatus.classList.remove("is-error");
+  for (const control of garageOilControls) control.disabled = false;
+  if (vehicle) {
+    garageOilPlateForm.elements.plate.value = vehicle.plate;
+    fillGarageOilVehicle(vehicle);
+  }
+  garageOilDialog.showModal();
+}
+
+function renderGarageOilSuggestions(html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const tags = new Set(["a", "div", "span", "p", "strong", "small", "ol", "ul", "li", "svg", "path", "title"]);
+  const attributes = new Set(["class", "id", "dir", "role", "aria-label", "aria-hidden", "width", "height", "viewBox", "d", "fill", "stroke"]);
+  const sheets = [...template.content.querySelectorAll("style")].map((style) => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(style.textContent);
+    return sheet;
+  });
+  for (const element of template.content.querySelectorAll("*")) {
+    if (!tags.has(element.localName)) {
+      element.remove();
+      continue;
+    }
+    const href = element.getAttribute("href");
+    for (const attribute of [...element.attributes]) {
+      if (!attributes.has(attribute.name)) element.removeAttribute(attribute.name);
+    }
+    if (element.localName === "a" && href && URL.canParse(href)) {
+      const url = new URL(href);
+      if (url.protocol === "https:" && (url.hostname === "www.google.com" || url.hostname === "www.google.com.br")) {
+        element.href = url.href;
+        element.target = "_blank";
+        element.rel = "noopener noreferrer";
+      }
+    }
+  }
+  garageOilSuggestions.adoptedStyleSheets = sheets;
+  garageOilSuggestions.replaceChildren(template.content);
+}
+
+async function runGarageOilRequest(status, action) {
+  const request = ++garageOilRequest;
+  for (const control of garageOilControls) control.disabled = true;
+  clearGarageOilResult();
+  garageOilStatus.classList.remove("is-error");
+  garageOilStatus.textContent = status;
+  try {
+    const result = await action();
+    if (garageOilDialog.open && garageOilRequest === request) return result;
+  } catch (error) {
+    if (garageOilDialog.open && garageOilRequest === request) {
+      if (error.code === "oil_chassis_required" && garageOilHasSavedChassis) {
+        garageOilHasSavedChassis = false;
+        showGarageOilChassis();
+      }
+      garageOilStatus.classList.add("is-error");
+      garageOilStatus.textContent = error.status ? error.message : "Não foi possível concluir a consulta. Tente novamente.";
+    }
+  } finally {
+    if (garageOilRequest === request) {
+      for (const control of garageOilControls) control.disabled = false;
+    }
+  }
+}
+
+document.getElementById("garageOil").addEventListener("click", () => openGarageOil());
+document.getElementById("closeGarageOil").addEventListener("click", () => garageOilDialog.close());
+garageOilDialog.addEventListener("close", () => {
+  garageOilRequest += 1;
+  garageOilPlateForm.reset();
+  garageOilForm.reset();
+  resetGarageOilChassis();
+  clearGarageOilResult();
+});
+garageOilPlateForm.elements.plate.addEventListener("input", resetGarageOilChassis);
+garageOilPlateForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const plate = normalizePlate(garageOilPlateForm.elements.plate.value);
+  resetGarageOilChassis();
+  const result = await runGarageOilRequest("Buscando dados do veículo…",
+    () => api("/api/vehicles/lookup?plate=" + encodeURIComponent(plate)));
+  if (!result) return;
+  garageOilForm.reset();
+  if (result.found && !result.homolog) {
+    fillGarageOilVehicle(result.vehicle);
+    garageOilStatus.textContent = "Dados carregados. Confira antes de pesquisar o óleo.";
+  } else {
+    garageOilStatus.textContent = "Preencha os dados reais do veículo para pesquisar o óleo.";
+  }
+});
+garageOilChassisForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const chassis = garageOilHasSavedChassis ? "" : garageOilChassisForm.elements.chassis.value.trim();
+  const result = await runGarageOilRequest("Confirmando dados pelo chassi…", () => api("/api/vehicles/oil/chassis", {
+    method: "POST",
+    body: JSON.stringify({ plate: garageOilLookupPlate, chassis }),
+  }));
+  if (!result) return;
+  for (const [name, value] of Object.entries(result.identification)) {
+    if (value) garageOilForm.elements[name].value = value;
+  }
+  garageOilChassisForm.reset();
+  garageOilChassisForm.hidden = true;
+  garageOilChassisConfirmed = true;
+  garageOilStatus.textContent = "Ficha do chassi carregada. Confira os dados e pesquise o óleo novamente.";
+});
+garageOilForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const vehicle = Object.fromEntries(new FormData(garageOilForm));
+  garageOilChassisForm.hidden = true;
+  const result = await runGarageOilRequest("Pesquisando referências online…",
+    () => api("/api/vehicles/oil", { method: "POST", body: JSON.stringify(vehicle) }));
+  if (!result) return;
+  const confirmation = {
+    motor: ["Qual é o motor ou o código do motor?", "engine"],
+    versao: ["Qual é a versão do veículo?", "model"],
+    combustivel: ["Qual é o combustível dessa versão?", "fuel"],
+    ano: ["Qual é o ano-modelo indicado no documento?", "year"],
+    fontes: ["A pesquisa não encontrou fontes suficientes. Confira a versão e o código do motor antes de tentar novamente.", "engine"],
+  }[result.needsConfirmation];
+  if (confirmation) {
+    garageOilStatus.textContent = confirmation[0];
+    if (!garageOilChassisConfirmed) showGarageOilChassis();
+    garageOilForm.elements[confirmation[1]].focus();
+    return;
+  }
+  document.getElementById("garageOilAnswer").textContent = result.text;
+  document.getElementById("garageOilSources").replaceChildren(...result.sources.map(({ uri, title }) => {
+    const item = createElement("li");
+    const link = createElement("a", "", title);
+    link.href = uri;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    item.append(link);
+    return item;
+  }));
+  renderGarageOilSuggestions(result.suggestions);
+  garageOilResult.hidden = false;
+  garageOilStatus.textContent = "Pesquisa concluída.";
 });
 const garageObdDialog = document.getElementById("garageObdDialog");
 const garageObdForm = document.getElementById("garageObdForm");

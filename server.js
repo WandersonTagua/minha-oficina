@@ -8,6 +8,7 @@ const androidPush = require("./android-push");
 const { createPostgresStorage, StorageConflictError, StorageUnavailableError } = require("./postgres-storage");
 const { renderServicePdf } = require("./service-pdf");
 const { explainObdCode } = require("./obd-explanation");
+const { researchEngineOil } = require("./oil-research");
 
 const port = Number(process.env.PORT || 4173);
 const host = process.env.HOST || "127.0.0.1";
@@ -69,6 +70,7 @@ const accountEmailAttempts = new Map();
 const loginAttempts = new Map();
 const autonomousApplicationAttempts = new Map();
 const vehicleLookupsInProgress = new Map();
+const oilChassisLookups = new Map();
 const salesDateFormatter = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
 });
@@ -835,6 +837,88 @@ function vehicleAuthorizationHeader() {
     Authorization: /^bearer\s+/i.test(value) ? value : `Bearer ${value}`,
     "x-api-key": value,
   };
+}
+
+function normalizeChassis(value) {
+  return typeof value === "string" ? value.toUpperCase().replace(/[\s-]/g, "") : "";
+}
+
+async function requestOilChassisIdentification(chassis) {
+  const at = new Date();
+  let outcome = "error";
+  try {
+    const { Authorization } = vehicleAuthorizationHeader();
+    const response = await fetch(groupedVehicleApiUrl, {
+      method: "POST",
+      headers: { Authorization, "Content-Type": "application/json", Accept: "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(12_000),
+      body: JSON.stringify({ tipo: "agregados-chassi", chassi: chassis, homolog: false }),
+    });
+    const payload = response.ok ? await response.json() : null;
+    if (!response.ok || payload?.error !== false) {
+      await response.body?.cancel().catch(() => {});
+      const status = response.ok ? Number(payload?.status_code) : response.status;
+      if (status === 402) {
+        return { status: 402, body: { error: "Saldo insuficiente na APIBrasil. Confirme o motor manualmente." } };
+      }
+      if ([401, 403].includes(status)) {
+        return { status: 502, body: { error: "A APIBrasil recusou a consulta por chassi. Confira o acesso ao Decodificador de Chassi." } };
+      }
+      return { status: 502, body: { error: "Consulta por chassi indisponível. Confirme o motor manualmente." } };
+    }
+    const details = payload?.data;
+    if (!payload.homolog && payload.api_limit_for !== "homolog" && normalizeChassis(details?.chassi) === chassis) {
+      const vehicle = groupedVehicleFromDetails("", details);
+      const version = firstVehicleModel(details.versao, details.versao?.nome);
+      const model = version && !vehicle.model.toLowerCase().includes(version.toLowerCase())
+        ? [vehicle.model, version].filter(Boolean).join(" ") : vehicle.model;
+      const identification = {
+        brand: vehicle.brand.slice(0, 64),
+        model: model.slice(0, 80),
+        year: String(details.ano_modelo || "").match(/^\d{4}$/)?.[0] || "",
+        engine: sanitizeText(firstVehicleModel(details.motor_descricao, details.codigo_motor), 64),
+        fuel: sanitizeText(firstVehicleModel(details.combustivel, details.combustivel?.descricao), 50),
+      };
+      if (Object.values(identification).some(Boolean)) {
+        outcome = "success";
+        return { status: 200, body: { identification } };
+      }
+    }
+    outcome = "no_data";
+    return { status: 404, body: { error: "Não foi possível confirmar os dados pelo chassi. Confira o motor manualmente." } };
+  } catch {
+    return { status: 502, body: { error: "Consulta por chassi indisponível. Confirme o motor manualmente." } };
+  } finally {
+    await recordApiUsage({ provider: "apibrasil", model: "agregados-chassi", outcome, at });
+  }
+}
+
+async function lookupOilChassis(chassis, userId) {
+  const cacheKey = crypto.createHash("sha256").update(userId + ":" + chassis).digest("hex");
+  const now = Date.now();
+  for (const [key, entry] of oilChassisLookups) {
+    if (entry.expiresAt <= now) oilChassisLookups.delete(key);
+  }
+  const existing = oilChassisLookups.get(cacheKey);
+  if (existing) {
+    const result = await existing.result;
+    if (result.status === 200) await recordApiUsage({ provider: "apibrasil", model: "agregados-chassi", outcome: "cache" });
+    return result;
+  }
+  const entry = { result: requestOilChassisIdentification(chassis), expiresAt: Infinity };
+  oilChassisLookups.set(cacheKey, entry);
+  const result = await entry.result;
+  if (result.status === 200) {
+    entry.expiresAt = now + 24 * 60 * 60_000;
+    if (oilChassisLookups.size > 256) {
+      const oldest = [...oilChassisLookups].find(([, item]) => Number.isFinite(item.expiresAt));
+      if (oldest) oilChassisLookups.delete(oldest[0]);
+    }
+  } else {
+    oilChassisLookups.delete(cacheKey);
+  }
+  return result;
 }
 
 async function lookupVehicleFromApi(plate, reportUsage) {
@@ -2402,7 +2486,7 @@ async function handleApi(request, response, pathname) {
   const serviceResponse = (store = context.store) => servicesPayload(store, context.user, compactServices);
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
     && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services" && pathname !== "/api/obd/explain"
-    && pathname !== "/api/mechanical-tom/sponsor"
+    && pathname !== "/api/mechanical-tom/sponsor" && pathname !== "/api/vehicles/oil" && pathname !== "/api/vehicles/oil/chassis"
     && !/^\/api\/services\/(?:start|sales|records|suggestions|[^/]+\/(?:update|finish|history|pdf|photos\/[^/]+))$/.test(pathname)) {
     sendJson(response, 403, { error: "Função indisponível para mecânicos autônomos." });
     return;
@@ -2415,6 +2499,33 @@ async function handleApi(request, response, pathname) {
     }
     const body = await readJsonBody(request);
     const result = await explainObdCode(body?.code, context.user.id, obdStorage, recordApiUsage);
+    sendJson(response, result.status, result.body);
+    return;
+  }
+
+  if (request.method === "POST" && ["/api/vehicles/oil", "/api/vehicles/oil/chassis"].includes(pathname)) {
+    if (context.user.role !== "autonomous" || context.user.autonomousPlan !== "premium") {
+      sendJson(response, 403, { error: "A Tabela de Óleo está disponível para o Mecânico Autônomo Premium." });
+      return;
+    }
+    const body = await readJsonBody(request);
+    if (pathname === "/api/vehicles/oil/chassis") {
+      const plate = normalizePlate(body?.plate);
+      const vehicle = isBrazilianPlate(plate) ? findVehicle(context.store, plate, context.user.id) : null;
+      const chassis = normalizeChassis(body?.chassis || vehicle?.technicalDetails?.chassi);
+      if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(chassis)) {
+        sendJson(response, 400, { code: "oil_chassis_required", error: "Informe um chassi de 17 caracteres para confirmar o veículo." });
+        return;
+      }
+      if (!usesApiBrasil || !vehicleApiKey.trim() || vehicleApiHomolog) {
+        sendJson(response, 503, { error: "O decodificador por chassi precisa da APIBrasil configurada para consultas reais. Você pode confirmar o motor manualmente." });
+        return;
+      }
+      const result = await lookupOilChassis(chassis, context.user.id);
+      sendJson(response, result.status, result.body);
+      return;
+    }
+    const result = await researchEngineOil(body, context.user.id, recordApiUsage);
     sendJson(response, result.status, result.body);
     return;
   }

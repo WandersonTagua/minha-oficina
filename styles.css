@@ -2961,20 +2961,29 @@ select {
 .garage-calculator form { display: grid; gap: 10px; }
 .garage-calculator form :is(input, select) { min-height: 42px; font-size: 16px; }
 .garage-calculator output:not(:empty) { padding: 10px; border-radius: 10px; background: var(--garage-bg); color: var(--garage-blue); font-weight: 800; overflow-wrap: anywhere; }
-.garage-obd-dialog {
+:is(.garage-obd-dialog, .garage-oil-dialog) {
   width: min(520px, calc(100% - 28px));
   max-height: min(88dvh, calc(100% - 32px));
 }
-.garage-obd-dialog .field input {
+:is(.garage-obd-dialog, .garage-oil-dialog) .field input {
   background: var(--garage-bg);
   color: var(--garage-text);
   border-color: var(--garage-line);
   text-transform: uppercase;
   letter-spacing: .06em;
 }
-.garage-obd-dialog .field input:focus { border-color: var(--garage-blue); box-shadow: 0 0 0 2px var(--garage-blue); }
-.garage-obd-dialog .field input::placeholder { color: var(--garage-muted); text-transform: none; }
-.garage-obd-dialog small, .garage-obd-status { color: var(--garage-muted); }
+:is(.garage-obd-dialog, .garage-oil-dialog) .field input:focus { border-color: var(--garage-blue); box-shadow: 0 0 0 2px var(--garage-blue); }
+:is(.garage-obd-dialog, .garage-oil-dialog) .field input::placeholder { color: var(--garage-muted); text-transform: none; }
+:is(.garage-obd-dialog, .garage-oil-dialog) small, .garage-obd-status { color: var(--garage-muted); }
+.garage-oil-dialog .field input { text-transform: none; letter-spacing: normal; }
+#garageOilForm { margin-top: 12px; }
+#garageOilForm > p { margin: 0; }
+#garageOilChassisForm:not([hidden]) { margin-top: 12px; }
+#garageOilChassisForm[hidden] { display: none; }
+#garageOilChassisField[hidden] { display: none; }
+#garageOilAnswer { white-space: pre-line; }
+#garageOilSources a { color: var(--garage-blue); }
+#garageOilSearchSuggestions { contain: paint; margin: 12px 0; }
 .garage-obd-status { margin: 10px 0 0; }
 .garage-obd-status:empty { margin: 0; }
 .garage-obd-status.is-error { color: #ffacb0; }
