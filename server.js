@@ -2479,6 +2479,7 @@ async function handleApi(request, response, pathname) {
   const compactServices = request.headers["x-oficina-services-view"] === "compact";
   const compactRead = request.method === "GET" && (
     ["/api/services/records", "/api/services/suggestions", "/api/services/sales", "/api/team", "/api/tools"].includes(pathname) ||
+    /^\/api\/services\/[^/]+\/(?:pdf|photos\/[^/]+)$/.test(pathname) ||
     (compactServices && ["/api/services", "/api/attendance"].includes(pathname))
   );
   const context = await requireUser(request, response, compactRead);
@@ -3595,9 +3596,12 @@ async function handleApi(request, response, pathname) {
         return;
       }
       const updateIndex = /^update-(\d+)$/.exec(photoKey)?.[1];
-      const photo = photoKey === "dashboard" ? service.acceptance?.dashboardPhoto || service.dashboardPhoto
+      let photo = photoKey === "dashboard" ? service.acceptance?.dashboardPhoto || service.dashboardPhoto
         : photoKey === "plate" ? service.platePhoto
         : service.mechanicUpdates?.[updateIndex]?.photo;
+      if (photo && postgresStorage) {
+        ({ photo } = await postgresStorage.readServicePhotos(id, photoKey));
+      }
       const image = /^data:(image\/(?:png|jpe?g|webp|gif));base64,([a-z0-9+/=]+)$/i.exec(photo || "");
       if (!image) {
         sendJson(response, 404, { error: "Foto não encontrada." });
@@ -3618,7 +3622,15 @@ async function handleApi(request, response, pathname) {
         sendJson(response, 409, { error: "O PDF fica disponível após a conclusão do serviço autônomo." });
         return;
       }
-      const pdf = await renderServicePdf(service);
+      let printableService = service;
+      if (postgresStorage) {
+        const { photo, plate: platePhoto } = await postgresStorage.readServicePhotos(id, "pdf");
+        printableService = {
+          ...service, platePhoto, dashboardPhoto: photo,
+          acceptance: { ...service.acceptance, dashboardPhoto: photo },
+        };
+      }
+      const pdf = await renderServicePdf(printableService);
       const plate = normalizePlate(service.plate) || "veiculo";
       const reference = id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8);
       response.writeHead(200, {
@@ -4013,40 +4025,46 @@ async function serveStatic(request, response, pathname) {
   }
   if (pathname.startsWith("/media/")) {
     const fileName = path.basename(pathname);
-    const data = postgresStorage
-      ? await postgresStorage.readMedia(fileName)
-      : await fs.promises.readFile(path.join(mediaDir, fileName)).catch(() => null);
-    if (!data) {
-      sendJson(response, 404, { error: "Mídia não encontrada." });
-      return;
-    }
     const headers = {
       "Content-Type": contentTypes[path.extname(fileName)] || "application/octet-stream",
       "Cache-Control": "public, max-age=86400",
       "X-Content-Type-Options": "nosniff",
     };
-    let contents = data;
-    let status = 200;
-    if (headers["Content-Type"].startsWith("video/")) {
-      headers["Accept-Ranges"] = "bytes";
-      const range = request.method === "GET" && /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || "");
-      if (range && (range[1] || range[2])) {
-        const [, first, last] = range;
-        const start = first ? Number(first) : Math.max(0, data.length - Number(last));
-        const end = first && last ? Math.min(Number(last), data.length - 1) : data.length - 1;
-        if (start > end) {
-          response.writeHead(416, { ...headers, "Content-Range": `bytes */${data.length}` });
-          response.end();
-          return;
-        }
-        status = 206;
-        headers["Content-Range"] = `bytes ${start}-${end}/${data.length}`;
-        contents = data.subarray(start, end + 1);
-      }
+    const video = headers["Content-Type"].startsWith("video/");
+    if (video) headers["Accept-Ranges"] = "bytes";
+    const head = request.method === "HEAD";
+    const parts = video && !head ? /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || "") : null;
+    const requestedRange = parts && (parts[1] || parts[2]);
+    const readSizeOnly = postgresStorage && (head || requestedRange);
+    let contents = readSizeOnly ? null : postgresStorage
+      ? await postgresStorage.readMedia(fileName)
+      : await fs.promises.readFile(path.join(mediaDir, fileName)).catch(() => null);
+    const size = readSizeOnly ? await postgresStorage.mediaSize(fileName) : contents?.length ?? null;
+    if (size === null) {
+      sendJson(response, 404, { error: "Mídia não encontrada." });
+      return;
     }
-    headers["Content-Length"] = contents.length;
+    let status = 200;
+    if (requestedRange) {
+      const [, first, last] = parts;
+      const start = first ? Number(first) : Math.max(0, size - Number(last));
+      const end = first && last ? Math.min(Number(last), size - 1) : size - 1;
+      if (start > end) {
+        response.writeHead(416, { ...headers, "Content-Range": `bytes */${size}` });
+        response.end();
+        return;
+      }
+      contents = postgresStorage ? await postgresStorage.readMedia(fileName, { start, end }) : contents.subarray(start, end + 1);
+      if (!contents) {
+        sendJson(response, 404, { error: "Mídia não encontrada." });
+        return;
+      }
+      status = 206;
+      headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
+    }
+    headers["Content-Length"] = head ? size : contents.length;
     response.writeHead(status, headers);
-    response.end(request.method === "HEAD" ? undefined : contents);
+    response.end(head ? undefined : contents);
     return;
   }
 

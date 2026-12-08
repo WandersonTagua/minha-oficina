@@ -39,6 +39,7 @@ function createPostgresStorage(connectionString, createEmptyStore) {
   pool.on("error", (error) => console.error("PostgreSQL: conexão inativa perdida", error.code || "sem código"));
   vehicleLookupPool.on("error", (error) => console.error("PostgreSQL: conexão de consulta de placa perdida", error.code || "sem código"));
   const revisions = new WeakMap();
+  let stateSnapshot;
   let setup;
   let serviceView;
   let serviceViewRequest;
@@ -138,10 +139,20 @@ function createPostgresStorage(connectionString, createEmptyStore) {
     async read() {
       await initialize();
       return run(async () => {
-        const { rows: [row] } = await pool.query("SELECT revision, payload FROM minha_oficina_dev.app_state WHERE id = 1");
-        if (!row || !Array.isArray(row.payload?.users)) throw new Error("Estado inválido.");
-        revisions.set(row.payload, row.revision);
-        return row.payload;
+        // Ask PostgreSQL for the document only when the stored revision differs.
+        const snapshot = stateSnapshot;
+        const { rows: [row] } = await pool.query(
+          "SELECT revision, CASE WHEN revision <> $1::bigint THEN payload END AS payload FROM minha_oficina_dev.app_state WHERE id = 1",
+          [snapshot?.revision ?? "-1"],
+        );
+        const payload = row?.payload ?? (row && row.revision === snapshot?.revision ? snapshot.payload : null);
+        if (!Array.isArray(payload?.users)) throw new Error("Estado inválido.");
+        if (!stateSnapshot || BigInt(stateSnapshot.revision) < BigInt(row.revision)) {
+          stateSnapshot = { revision: row.revision, payload };
+        }
+        const store = structuredClone(payload);
+        revisions.set(store, row.revision);
+        return store;
       });
     },
     async readServiceView(loadStore, project) {
@@ -167,7 +178,8 @@ function createPostgresStorage(connectionString, createEmptyStore) {
     },
     async write(store, notification) {
       return run(async () => {
-        const values = [JSON.stringify(store), revisions.get(store)];
+        const serialized = JSON.stringify(store);
+        const values = [serialized, revisions.get(store)];
         const save = `
           UPDATE minha_oficina_dev.app_state
           SET payload = $1::jsonb, revision = revision + 1
@@ -184,8 +196,28 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         `, [...values, notification.id, notification.userId, JSON.stringify(notification.payload)])
           : await pool.query(save, values);
         if (!rows.length) throw new StorageConflictError();
-        revisions.set(store, rows[0].revision);
+        const revision = rows[0].revision;
+        revisions.set(store, revision);
+        if (!stateSnapshot || BigInt(stateSnapshot.revision) < BigInt(revision)) {
+          stateSnapshot = { revision, payload: JSON.parse(serialized) };
+        }
       });
+    },
+    async readServicePhotos(serviceId, key) {
+      await initialize();
+      const { rows: [row] } = await run(() => pool.query(
+        `
+          SELECT CASE WHEN $2 = 'pdf' THEN service->>'platePhoto' END AS plate,
+            CASE
+              WHEN $2 IN ('pdf', 'dashboard') THEN COALESCE(NULLIF(service#>>'{acceptance,dashboardPhoto}', ''), service->>'dashboardPhoto')
+              WHEN $2 = 'plate' THEN service->>'platePhoto'
+              ELSE service #>> ARRAY['mechanicUpdates', substring($2 from '^update-([0-9]+)$'), 'photo']
+            END AS photo
+          FROM minha_oficina_dev.app_state, jsonb_array_elements(payload->'services') AS service
+          WHERE id = 1 AND service->>'id' = $1
+        `, [serviceId, key],
+      ));
+      return row || {};
     },
     async claimNotifications() {
       await initialize();
@@ -290,9 +322,17 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         thinkingTokens: Number(thinkingTokens), totalTokens: Number(totalTokens), reported: Number(reported),
       }));
     },
-    async readMedia(name) {
+    async mediaSize(name) {
       await initialize();
-      const { rows } = await run(() => pool.query("SELECT contents FROM minha_oficina_dev.media WHERE name = $1", [name]));
+      const { rows } = await run(() => pool.query("SELECT octet_length(contents) AS size FROM minha_oficina_dev.media WHERE name = $1", [name]));
+      return rows[0]?.size ?? null;
+    },
+    async readMedia(name, range) {
+      await initialize();
+      const { rows } = await run(() => range
+        ? pool.query("SELECT substring(contents FROM $2::integer FOR $3::integer) AS contents FROM minha_oficina_dev.media WHERE name = $1",
+          [name, range.start + 1, range.end - range.start + 1])
+        : pool.query("SELECT contents FROM minha_oficina_dev.media WHERE name = $1", [name]));
       return rows[0]?.contents || null;
     },
     async writeMedia(name, contents) {
