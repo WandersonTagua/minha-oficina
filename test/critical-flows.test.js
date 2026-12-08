@@ -98,10 +98,50 @@ test("fluxos críticos da oficina", async (context) => {
   let mechanicId = "";
 
   await context.test("painel da TV recebe a identidade pública da oficina", async () => {
-    const panel = await request(baseUrl, "/api/tv?org=oficina-teste");
+    const panelPath = "/api/tv?org=oficina-teste";
+    const panel = await request(baseUrl, panelPath);
     assert.equal(panel.response.status, 200);
     assert.equal(panel.body.organization.name, "Oficina Teste");
     assert.equal(panel.body.organization.logo, "");
+
+    const saved = fs.readFileSync(process.env.DATA_FILE, "utf8");
+    const store = JSON.parse(saved);
+    const organization = store.organizations.find((item) => item.slug === "oficina-teste");
+    const updatePanel = async (image, mechanic) => {
+      organization.logo = image;
+      organization.tv = { mechanic };
+      fs.writeFileSync(process.env.DATA_FILE, JSON.stringify(store));
+      return (await request(baseUrl, panelPath)).body;
+    };
+    try {
+      const first = await updatePanel("data:image/png;base64,AA==", "Primeiro");
+      const logoUrl = first.organization.logo;
+      assert.match(logoUrl, /^\/api\/tv\/logo\?org=oficina-teste&v=[a-f0-9]{64}$/);
+      const image = await fetch(baseUrl + logoUrl);
+      assert.equal(image.status, 200);
+      assert.equal(image.headers.get("content-type"), "image/png");
+      assert.match(image.headers.get("cache-control"), /public.*immutable/);
+      assert.deepEqual(Buffer.from(await image.arrayBuffer()), Buffer.from([0]));
+      const cached = await fetch(baseUrl + logoUrl, { headers: { "If-None-Match": image.headers.get("etag") } });
+      assert.equal(cached.status, 304);
+
+      const unchangedLogo = await updatePanel("data:image/png;base64,AA==", "Segundo");
+      assert.equal(unchangedLogo.organization.logo, logoUrl);
+      assert.equal(unchangedLogo.tv.mechanic, "Segundo");
+
+      const changed = await updatePanel("data:image/png;base64,AQ==", "Segundo");
+      assert.notEqual(changed.organization.logo, logoUrl);
+      assert.equal((await fetch(baseUrl + logoUrl)).status, 404);
+      const newImage = await fetch(baseUrl + changed.organization.logo);
+      assert.equal(newImage.status, 200);
+      assert.deepEqual(Buffer.from(await newImage.arrayBuffer()), Buffer.from([1]));
+
+      const removed = await updatePanel("", "Segundo");
+      assert.equal(removed.organization.logo, "");
+      assert.equal((await fetch(baseUrl + changed.organization.logo)).status, 404);
+    } finally {
+      fs.writeFileSync(process.env.DATA_FILE, saved);
+    }
   });
 
   await context.test("dono visualiza clientes e exporta a plataforma completa", async () => {
@@ -231,7 +271,7 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(profile.body.user.organizationLocation.latitude, -12.2664);
     assert.equal(profile.body.user.organizationLocation.longitude, -38.9663);
     assert.equal(profile.body.user.organizationLogo, "data:image/png;base64,AA==");
-    assert.equal((await request(baseUrl, "/api/tv?org=oficina-teste")).body.organization.logo, profile.body.user.organizationLogo);
+    assert.match((await request(baseUrl, "/api/tv?org=oficina-teste")).body.organization.logo, /^\/api\/tv\/logo\?/);
 
     for (const location of [
       { workshopLatitude: "91", workshopLongitude: "0" },

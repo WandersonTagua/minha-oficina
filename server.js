@@ -2100,10 +2100,35 @@ async function handleApi(request, response, pathname) {
     sendJson(response, 200, { ok: true, storage: storageBackend, androidPushConfigured: androidPush.enabled });
     return;
   }
-  if (request.method === "GET" && pathname === "/api/tv") {
+  const isTvLogo = pathname === "/api/tv/logo";
+  if ((request.method === "GET" && pathname === "/api/tv") || (isTvLogo && ["GET", "HEAD"].includes(request.method))) {
     const store = await readServiceView();
     const params = new URL(request.url, `http://${request.headers.host}`).searchParams;
     const organization = (store.organizations || []).find((item) => item.slug === params.get("org"));
+    const logo = /^data:(image\/(?:png|jpe?g|webp));base64,([a-z0-9+/=]+)$/i.exec(organization?.logo || "");
+    const version = logo ? crypto.createHash("sha256").update(logo[0]).digest("hex") : "";
+    if (isTvLogo) {
+      if (!logo || version !== params.get("v")) {
+        sendJson(response, 404, { error: "Logotipo não encontrado." });
+        return;
+      }
+      const etag = `"${version}"`;
+      const headers = { "Cache-Control": "public, max-age=604800, immutable", ETag: etag };
+      const validators = (request.headers["if-none-match"] || "").split(",").map((tag) => tag.trim());
+      if (validators.some((tag) => tag === "*" || tag.replace(/^W\//, "") === etag)) {
+        response.writeHead(304, headers);
+        response.end();
+        return;
+      }
+      const image = Buffer.from(logo[2], "base64");
+      response.writeHead(200, {
+        ...headers,
+        "Content-Type": logo[1].toLowerCase().replace("image/jpg", "image/jpeg"),
+        "Content-Length": image.length,
+      });
+      response.end(request.method === "HEAD" ? undefined : image);
+      return;
+    }
     const tv = { ...(organization?.tv || store.tv || createEmptyStore().tv) };
     if (tv.queueSource === "attendance") {
       const queue = availableAttendanceQueue(store, organization?.id).map(publicAttendance);
@@ -2112,9 +2137,10 @@ async function handleApi(request, response, pathname) {
     }
     sendJson(response, 200, {
       tv,
-      organization: organization
-        ? { name: organization.name || "Minha Oficina", logo: organization.logo || "" }
-        : { name: "Minha Oficina", logo: "" },
+      organization: {
+        name: organization?.name || "Minha Oficina",
+        logo: logo ? `/api/tv/logo?${new URLSearchParams({ org: organization.slug, v: version })}` : "",
+      },
     });
     return;
   }
