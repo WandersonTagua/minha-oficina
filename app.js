@@ -2529,30 +2529,35 @@ function addAutonomousServiceItems(form, items) {
   function addItem({ description = "", amountCents } = {}) {
     const row = createElement("div", "form-grid");
     row.innerHTML = `
-      <label class="field"><span>Serviço realizado</span>
-        <input name="description" maxlength="140" placeholder="Ex.: Troca de amortecedores traseiros" required />
-      </label>
+      <div class="service-item-description">
+        <label class="field"><span>Serviço realizado</span>
+          <input name="description" maxlength="140" placeholder="Ex.: Troca de amortecedores traseiros"
+            autocomplete="off" required />
+        </label>
+        <ul class="service-item-suggestions" aria-label="Sugestões de serviços anteriores" hidden></ul>
+      </div>
       <label class="field"><span>Valor (R$)</span>
         <input name="amount" type="text" inputmode="decimal" maxlength="12" pattern="[0-9]{1,9}([.,][0-9]{1,2})?"
           placeholder="Ex.: 150,00" required />
       </label>
-      <div class="field-wide" data-past-service-items hidden></div>
       <button class="button button-secondary field-wide" type="button" data-remove-service-item>Remover item</button>
     `;
     const input = row.querySelector('[name="description"]');
     const amount = row.querySelector('[name="amount"]');
-    const suggestions = row.querySelector("[data-past-service-items]");
-    suggestions.setAttribute("role", "group");
-    suggestions.setAttribute("aria-label", "Sugestões de serviços anteriores");
+    const descriptionField = row.querySelector(".service-item-description");
+    const suggestions = descriptionField.querySelector(".service-item-suggestions");
     input.defaultValue = description;
     if (Number.isSafeInteger(amountCents)) amount.defaultValue = (amountCents / 100).toFixed(2).replace(".", ",");
     let suggestionTimer;
     let suggestionRequest;
+    function closeSuggestions() {
+      clearTimeout(suggestionTimer);
+      suggestionRequest?.abort();
+      suggestions.hidden = true;
+      suggestions.replaceChildren();
+    }
     async function showSuggestions() {
       const query = input.value.trim();
-      suggestions.replaceChildren();
-      suggestions.hidden = true;
-      suggestionRequest?.abort();
       if (query.length < 2 || state.user?.role !== "autonomous") return;
       const controller = new AbortController();
       suggestionRequest = controller;
@@ -2563,27 +2568,42 @@ function addAutonomousServiceItems(form, items) {
         return;
       }
       if (controller.signal.aborted || !input.isConnected || input.value.trim() !== query) return;
-      suggestions.hidden = !matches.length;
       for (const item of matches) {
-        const button = createElement("button", "button button-secondary", `${item.description} · ${formatCurrency(item.amountCents / 100)}`);
+        const option = document.createElement("li");
+        const button = createElement("button", "service-item-suggestion");
         button.type = "button";
+        button.append(
+          createElement("span", "", item.description),
+          createElement("span", "service-item-suggestion-price", formatCurrency(item.amountCents / 100)),
+        );
+        button.addEventListener("pointerdown", (event) => event.preventDefault());
         button.addEventListener("click", () => {
           input.value = item.description;
           amount.value = (item.amountCents / 100).toFixed(2).replace(".", ",");
-          suggestions.hidden = true;
           updateTotal();
           amount.focus();
+          closeSuggestions();
         });
-        suggestions.append(button);
+        option.append(button);
+        suggestions.append(option);
       }
+      suggestions.hidden = !matches.length;
     }
     const scheduleSuggestions = () => {
-      clearTimeout(suggestionTimer);
-      suggestionRequest?.abort();
+      closeSuggestions();
       suggestionTimer = setTimeout(showSuggestions, 200);
     };
     input.addEventListener("input", scheduleSuggestions);
     input.addEventListener("focus", scheduleSuggestions);
+    descriptionField.addEventListener("focusout", (event) => {
+      if (!descriptionField.contains(event.relatedTarget)) closeSuggestions();
+    });
+    descriptionField.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || suggestions.hidden) return;
+      event.preventDefault();
+      input.focus();
+      closeSuggestions();
+    });
     row.querySelector("[data-remove-service-item]").addEventListener("click", () => {
       if (rows.children.length === 1) return;
       row.remove();
