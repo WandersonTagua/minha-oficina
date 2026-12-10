@@ -1,6 +1,7 @@
 const { Pool } = require("pg");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
+const { isServicePhotoReference, mapServicePhotos, photoKey, separateServicePhotos } = require("./service-photos");
 
 class StorageUnavailableError extends Error {
   constructor(code) {
@@ -53,74 +54,110 @@ function createPostgresStorage(connectionString, createEmptyStore) {
     }
   }
 
+  async function inTransaction(operation) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await operation(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async function insertPhotos(client, photos) {
+    if (!photos.length) return;
+    await client.query(`
+      INSERT INTO minha_oficina_dev.service_photos (service_id, reference, data_url)
+      SELECT service_id, reference, data_url
+      FROM jsonb_to_recordset($1::jsonb) AS photo(service_id text, reference text, data_url text)
+      ON CONFLICT (service_id, reference) DO NOTHING
+    `, [JSON.stringify(photos)]);
+  }
+
   function initialize() {
-    setup ||= run(async () => {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-        await client.query("SELECT pg_advisory_xact_lock(hashtext('minha_oficina_dev'))");
-        await client.query(`
-          CREATE SCHEMA IF NOT EXISTS minha_oficina_dev;
-          REVOKE ALL ON SCHEMA minha_oficina_dev FROM PUBLIC;
-          CREATE TABLE IF NOT EXISTS minha_oficina_dev.app_state (
-            id integer PRIMARY KEY CHECK (id = 1),
-            revision bigint NOT NULL DEFAULT 0,
-            payload jsonb NOT NULL
-          );
-          CREATE TABLE IF NOT EXISTS minha_oficina_dev.media (
-            name text PRIMARY KEY,
-            contents bytea NOT NULL
-          );
-          CREATE TABLE IF NOT EXISTS minha_oficina_dev.vehicle_lookup (
-            plate text PRIMARY KEY,
-            payload jsonb NOT NULL
-          );
-          CREATE TABLE IF NOT EXISTS minha_oficina_dev.obd_explanations (
-            code text PRIMARY KEY,
-            payload jsonb NOT NULL
-          );
-          CREATE TABLE IF NOT EXISTS minha_oficina_dev.api_usage_monthly (
-            month text NOT NULL,
-            provider text NOT NULL,
-            model text NOT NULL,
-            outcome text NOT NULL,
-            count bigint NOT NULL,
-            input_tokens bigint NOT NULL,
-            output_tokens bigint NOT NULL,
-            thinking_tokens bigint NOT NULL,
-            total_tokens bigint NOT NULL,
-            reported bigint NOT NULL,
-            PRIMARY KEY (month, provider, model, outcome)
-          );
-          CREATE TABLE IF NOT EXISTS minha_oficina_dev.notification_outbox (
-            id uuid PRIMARY KEY,
-            user_id text NOT NULL,
-            payload jsonb NOT NULL,
-            attempts integer NOT NULL DEFAULT 0,
-            created_at timestamptz NOT NULL DEFAULT now(),
-            available_at timestamptz NOT NULL DEFAULT now()
-          );
-          CREATE INDEX IF NOT EXISTS notification_outbox_available
-            ON minha_oficina_dev.notification_outbox (available_at, created_at);
-          ALTER TABLE minha_oficina_dev.app_state ENABLE ROW LEVEL SECURITY;
-          ALTER TABLE minha_oficina_dev.media ENABLE ROW LEVEL SECURITY;
-          ALTER TABLE minha_oficina_dev.vehicle_lookup ENABLE ROW LEVEL SECURITY;
-          ALTER TABLE minha_oficina_dev.obd_explanations ENABLE ROW LEVEL SECURITY;
-          ALTER TABLE minha_oficina_dev.api_usage_monthly ENABLE ROW LEVEL SECURITY;
-          ALTER TABLE minha_oficina_dev.notification_outbox ENABLE ROW LEVEL SECURITY;
-        `);
-        await client.query(
-          "INSERT INTO minha_oficina_dev.app_state (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
-          [JSON.stringify(createEmptyStore())],
+    setup ||= run(() => inTransaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('minha_oficina_dev'))");
+      await client.query(`
+        CREATE SCHEMA IF NOT EXISTS minha_oficina_dev;
+        REVOKE ALL ON SCHEMA minha_oficina_dev FROM PUBLIC;
+        CREATE TABLE IF NOT EXISTS minha_oficina_dev.app_state (
+          id integer PRIMARY KEY CHECK (id = 1),
+          revision bigint NOT NULL DEFAULT 0,
+          payload jsonb NOT NULL
         );
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK").catch(() => {});
-        throw error;
-      } finally {
-        client.release();
+        CREATE TABLE IF NOT EXISTS minha_oficina_dev.media (
+          name text PRIMARY KEY,
+          contents bytea NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS minha_oficina_dev.service_photos (
+          service_id text NOT NULL,
+          reference text NOT NULL,
+          data_url text NOT NULL,
+          PRIMARY KEY (service_id, reference)
+        );
+        CREATE TABLE IF NOT EXISTS minha_oficina_dev.vehicle_lookup (
+          plate text PRIMARY KEY,
+          payload jsonb NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS minha_oficina_dev.obd_explanations (
+          code text PRIMARY KEY,
+          payload jsonb NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS minha_oficina_dev.api_usage_monthly (
+          month text NOT NULL,
+          provider text NOT NULL,
+          model text NOT NULL,
+          outcome text NOT NULL,
+          count bigint NOT NULL,
+          input_tokens bigint NOT NULL,
+          output_tokens bigint NOT NULL,
+          thinking_tokens bigint NOT NULL,
+          total_tokens bigint NOT NULL,
+          reported bigint NOT NULL,
+          PRIMARY KEY (month, provider, model, outcome)
+        );
+        CREATE TABLE IF NOT EXISTS minha_oficina_dev.notification_outbox (
+          id uuid PRIMARY KEY,
+          user_id text NOT NULL,
+          payload jsonb NOT NULL,
+          attempts integer NOT NULL DEFAULT 0,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          available_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS notification_outbox_available
+          ON minha_oficina_dev.notification_outbox (available_at, created_at);
+        ALTER TABLE minha_oficina_dev.app_state ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE minha_oficina_dev.media ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE minha_oficina_dev.service_photos ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE minha_oficina_dev.vehicle_lookup ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE minha_oficina_dev.obd_explanations ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE minha_oficina_dev.api_usage_monthly ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE minha_oficina_dev.notification_outbox ENABLE ROW LEVEL SECURITY;
+      `);
+      await client.query(
+        "INSERT INTO minha_oficina_dev.app_state (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
+        [JSON.stringify(createEmptyStore())],
+      );
+      const { rows: [legacy] } = await client.query(`
+        SELECT payload->'services' AS services FROM minha_oficina_dev.app_state
+        WHERE id = 1 AND payload->>'servicePhotosVersion' IS DISTINCT FROM '1' FOR UPDATE
+      `);
+      if (legacy) {
+        const { records, photos } = separateServicePhotos(legacy.services);
+        await insertPhotos(client, photos);
+        await client.query(`
+          UPDATE minha_oficina_dev.app_state
+          SET payload = jsonb_set(payload, '{services}', $1::jsonb) || '{"servicePhotosVersion":1}'::jsonb,
+            revision = revision + 1
+          WHERE id = 1
+        `, [JSON.stringify(records)]);
       }
-    }).catch((error) => {
+    })).catch((error) => {
       setup = undefined;
       throw error;
     });
@@ -148,10 +185,13 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         const payload = row?.payload ?? (row && row.revision === snapshot?.revision ? snapshot.payload : null);
         if (!Array.isArray(payload?.users)) throw new Error("Estado inválido.");
         if (!stateSnapshot || BigInt(stateSnapshot.revision) < BigInt(row.revision)) {
-          stateSnapshot = { revision: row.revision, payload };
+          stateSnapshot = { revision: row.revision, payload, references: separateServicePhotos(payload.services).references };
         }
         const store = structuredClone(payload);
-        revisions.set(store, row.revision);
+        revisions.set(store, {
+          revision: row.revision,
+          references: stateSnapshot.revision === row.revision ? stateSnapshot.references : separateServicePhotos(payload.services).references,
+        });
         return store;
       });
     },
@@ -163,7 +203,7 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         if (serviceView?.revision === row.revision) return serviceView.payload;
         if (serviceViewRequest?.revision === row.revision) return serviceViewRequest.promise;
         const promise = loadStore().then((store) => {
-          const revision = revisions.get(store);
+          const { revision } = revisions.get(store);
           const payload = project(store);
           if (!serviceView || BigInt(revision) >= BigInt(serviceView.revision)) serviceView = { revision, payload };
           return payload;
@@ -178,15 +218,21 @@ function createPostgresStorage(connectionString, createEmptyStore) {
     },
     async write(store, notification) {
       return run(async () => {
-        const serialized = JSON.stringify(store);
-        const values = [serialized, revisions.get(store)];
+        const previous = revisions.get(store);
+        if (!previous) throw new StorageConflictError();
+        const { records, photos, references } = separateServicePhotos(store.services);
+        const added = photos.filter(({ service_id, reference }) => !previous.references.has(photoKey(service_id, reference)));
+        const removed = [...previous.references].filter(([key]) => !references.has(key)).map(([, photo]) => photo);
+        const serialized = JSON.stringify({ ...store, services: records, servicePhotosVersion: 1 });
+        const values = [serialized, previous.revision];
         const save = `
           UPDATE minha_oficina_dev.app_state
           SET payload = $1::jsonb, revision = revision + 1
           WHERE id = 1 AND revision = $2
           RETURNING revision
         `;
-        const { rows } = notification ? await pool.query(`
+        const saveState = async (client) => {
+          const { rows } = notification ? await client.query(`
           WITH saved AS (${save}), queued AS (
             INSERT INTO minha_oficina_dev.notification_outbox (id, user_id, payload)
             SELECT $3::uuid, $4, $5::jsonb FROM saved
@@ -194,12 +240,25 @@ function createPostgresStorage(connectionString, createEmptyStore) {
           )
           SELECT revision FROM saved CROSS JOIN queued
         `, [...values, notification.id, notification.userId, JSON.stringify(notification.payload)])
-          : await pool.query(save, values);
-        if (!rows.length) throw new StorageConflictError();
-        const revision = rows[0].revision;
-        revisions.set(store, revision);
+            : await client.query(save, values);
+          if (!rows.length) throw new StorageConflictError();
+          return rows[0].revision;
+        };
+        const revision = added.length || removed.length ? await inTransaction(async (client) => {
+          const savedRevision = await saveState(client);
+          await insertPhotos(client, added);
+          if (removed.length) {
+            await client.query(`
+              DELETE FROM minha_oficina_dev.service_photos AS stored
+              USING jsonb_to_recordset($1::jsonb) AS removed(service_id text, reference text)
+              WHERE stored.service_id = removed.service_id AND stored.reference = removed.reference
+            `, [JSON.stringify(removed)]);
+          }
+          return savedRevision;
+        }) : await saveState(pool);
+        revisions.set(store, { revision, references });
         if (!stateSnapshot || BigInt(stateSnapshot.revision) < BigInt(revision)) {
-          stateSnapshot = { revision, payload: JSON.parse(serialized) };
+          stateSnapshot = { revision, payload: JSON.parse(serialized), references };
         }
       });
     },
@@ -207,17 +266,39 @@ function createPostgresStorage(connectionString, createEmptyStore) {
       await initialize();
       const { rows: [row] } = await run(() => pool.query(
         `
-          SELECT CASE WHEN $2 = 'pdf' THEN service->>'platePhoto' END AS plate,
+          WITH selected AS (SELECT CASE WHEN $2 = 'pdf' THEN service->>'platePhoto' END AS plate,
             CASE
               WHEN $2 IN ('pdf', 'dashboard') THEN COALESCE(NULLIF(service#>>'{acceptance,dashboardPhoto}', ''), service->>'dashboardPhoto')
               WHEN $2 = 'plate' THEN service->>'platePhoto'
               ELSE service #>> ARRAY['mechanicUpdates', substring($2 from '^update-([0-9]+)$'), 'photo']
             END AS photo
           FROM minha_oficina_dev.app_state, jsonb_array_elements(payload->'services') AS service
-          WHERE id = 1 AND service->>'id' = $1
+          WHERE id = 1 AND service->>'id' = $1)
+          SELECT COALESCE(image.data_url, selected.photo) AS photo, COALESCE(plate.data_url, selected.plate) AS plate
+          FROM selected
+          LEFT JOIN minha_oficina_dev.service_photos AS image ON image.service_id = $1 AND image.reference = selected.photo
+          LEFT JOIN minha_oficina_dev.service_photos AS plate ON plate.service_id = $1 AND plate.reference = selected.plate
         `, [serviceId, key],
       ));
+      if (isServicePhotoReference(row?.photo) || isServicePhotoReference(row?.plate)) throw new StorageUnavailableError("SERVICE_PHOTO_MISSING");
       return row || {};
+    },
+    async hydrateServicePhotos(services) {
+      const { references } = separateServicePhotos(services);
+      if (!references.size) return services;
+      const { rows } = await run(() => pool.query(`
+        SELECT stored.service_id, stored.reference, stored.data_url
+        FROM minha_oficina_dev.service_photos AS stored
+        JOIN jsonb_to_recordset($1::jsonb) AS requested(service_id text, reference text)
+          ON stored.service_id = requested.service_id AND stored.reference = requested.reference
+      `, [JSON.stringify([...references.values()])]));
+      const photos = new Map(rows.map((row) => [photoKey(row.service_id, row.reference), row.data_url]));
+      return mapServicePhotos(services, (serviceId, value) => {
+        if (!isServicePhotoReference(value)) return value;
+        const photo = photos.get(photoKey(serviceId, value));
+        if (!photo) throw new StorageUnavailableError("SERVICE_PHOTO_MISSING");
+        return photo;
+      });
     },
     async claimNotifications() {
       await initialize();

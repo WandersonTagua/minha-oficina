@@ -1550,7 +1550,8 @@ function projectServiceStore(store) {
 
 function publicService(service, includeChargedAmount = false, compact = false) {
   const acceptance = service.acceptance || {};
-  const photoUrl = (photo, key) => compact && photo
+  const usePhotoUrls = compact || Boolean(postgresStorage);
+  const photoUrl = (photo, key) => usePhotoUrls && photo
     ? `/api/services/${encodeURIComponent(service.id)}/photos/${encodeURIComponent(key)}`
     : photo || "";
   const dashboardPhoto = photoUrl(acceptance.dashboardPhoto || service.dashboardPhoto, "dashboard");
@@ -1564,7 +1565,7 @@ function publicService(service, includeChargedAmount = false, compact = false) {
     managerName: service.managerName,
     title: service.title,
     notes: service.notes,
-    mechanicUpdates: compact ? updates.map((update, index) => ({ ...update, photo: photoUrl(update.photo, `update-${index}`) })) : updates,
+    mechanicUpdates: usePhotoUrls ? updates.map((update, index) => ({ ...update, photo: photoUrl(update.photo, `update-${index}`) })) : updates,
     status: service.status,
     plate: service.plate || "",
     mileage: service.mileage || "",
@@ -2768,7 +2769,9 @@ async function handleApi(request, response, pathname) {
     const scope = context.user.role === "owner" ? "plataforma" : organizationSlug(context.store, context.user.organizationId) || "oficina";
     recordAudit(context.store, context.user, "data.exported", { organizationId: context.user.organizationId });
     await writeStore(context.store);
-    sendJsonDownload(response, `minha-oficina-backup-${scope}-${date}.json`, backupForUser(context.store, context.user));
+    const backup = backupForUser(context.store, context.user);
+    if (postgresStorage) backup.data.services = await postgresStorage.hydrateServicePhotos(backup.data.services);
+    sendJsonDownload(response, `minha-oficina-backup-${scope}-${date}.json`, backup);
     return;
   }
 
