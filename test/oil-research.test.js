@@ -4,28 +4,38 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-test("pesquisa de óleo exige Premium e só apresenta recomendações com fontes do Google", async (context) => {
+test("pesquisa de óleo exige Premium e usa as fontes do Tavily para a análise do Gemini", async (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "minha-oficina-oil-"));
   process.env.DATA_FILE = path.join(directory, "store.json");
   process.env.STORAGE_BACKEND = "file";
   process.env.GEMINI_API_KEY = "chave-de-teste";
+  process.env.TAVILY_API_KEY = "chave-tavily-de-teste";
   process.env.VEHICLE_API_PROVIDER = "apibrasil-agrupados";
   process.env.VEHICLE_API_KEY = "chave-veicular-de-teste";
   process.env.VEHICLE_API_HOMOLOG = "false";
   const fetch = globalThis.fetch;
   const calls = [];
+  const searches = [];
+  const unavailableCalls = [];
   const chassisCalls = [];
   const chassis = "9BWZZZ3779T123456";
   const otherChassis = "9BWZZZ3779T654321";
-  const answer = "Exemplo de teste com uma ficha de óleo e sua fonte.";
-  const sources = [{ uri: "https://example.com/manual", title: "Manual de teste" }];
-  const suggestions = '<a href="https://www.google.com/search?q=manual">Manual</a>';
-  const groundingMetadata = {
-    groundingChunks: sources.map((web) => ({ web })),
-    groundingSupports: [{ groundingChunkIndices: [0] }],
-    searchEntryPoint: { renderedContent: suggestions },
-  };
+  const evidence = "Cárter do motor e filtro: 2,50 L. Viscosidade SAE 5W-40, norma VW 502 00.";
+  const answer = "Viscosidade: 5W-40\nNorma: VW 502 00\nCapacidade com troca do filtro: 2,50 L";
+  const sources = [{ uri: "https://www.vw.com.br/manual-gol-2010-teste", title: "Manual do Gol 2010 de teste" }];
   context.mock.method(globalThis, "fetch", (url, options) => {
+    if (url === "https://api.tavily.com/extract") return Promise.resolve(Response.json({ results: [] }));
+    if (url === "https://api.tavily.com/search") {
+      searches.push(options);
+      if (searches.length === 5) return Promise.resolve(new Response(null, { status: 432 }));
+      if (searches.length === 4) return Promise.resolve(Response.json({ results: [] }));
+      return Promise.resolve(Response.json({ results: [
+        { url: sources[0].uri, title: sources[0].title, content: "Trecho técnico do manual de teste.", raw_content: evidence },
+        { url: "javascript:alert(1)", content: "Endereço inválido." },
+        { url: "https://www.vw.com.br/manual-gol-2022", title: "Manual do Gol 2022", content: "Outra edição." },
+        { url: sources[0].uri + "#duplicado", content: "Resultado duplicado." },
+      ] }));
+    }
     if (url === "https://gateway.apibrasil.io/api/v2/consulta/veiculos/credits") {
       chassisCalls.push(options);
       const query = JSON.parse(options.body);
@@ -34,20 +44,30 @@ test("pesquisa de óleo exige Premium e só apresenta recomendações com fontes
         error: false,
         data: {
           chassi: chassis, placa: "TST1A23", marca: "Volkswagen", modelo: "Gol", versao: "Trend",
-          ano_modelo: 2009, motor_descricao: "1.0 EA111", combustivel: "Flex",
+          ano_modelo: 2010, motor_descricao: "1.0 EA111", combustivel: "Flex",
           numero_motor: "IDENTIFICADOR DO MOTOR", documento_faturado: "DADO PRIVADO",
         },
       }));
     }
     if (!url.startsWith("https://generativelanguage.googleapis.com/")) return fetch(url, options);
+    if (searches.length === 2 && url.includes("/gemini-3.1-flash-lite:")) {
+      unavailableCalls.push(options);
+      return Promise.resolve(new Response(null, { status: 503 }));
+    }
     calls.push(options);
-    const text = calls.length === 1 ? "CONFIRMAR: motor" : answer;
+    const text = JSON.stringify({
+      status: calls.length === 1 ? "motor" : "confirmado",
+      findings: calls.length === 2 ? [
+        { field: "viscosidade", value: "5W-40", quote: evidence, sourceId: 1 },
+        { field: "norma", value: "VW 502 00", quote: evidence, sourceId: 1 },
+        { field: "capacidade", value: "2,50 L", quote: evidence, sourceId: 1 },
+      ] : [{ field: "capacidade", value: "3,50 L", quote: "Cárter do motor e filtro: 3,50 L.", sourceId: 1 }],
+    });
     return Promise.resolve(Response.json({
       usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 30, totalTokenCount: 150 },
       candidates: [{
         finishReason: "STOP",
         content: { parts: [{ text }] },
-        ...(calls.length === 2 ? { groundingMetadata } : {}),
       }],
     }));
   });
@@ -88,7 +108,7 @@ test("pesquisa de óleo exige Premium e só apresenta recomendações com fontes
   const lookup = (body, cookie) => post("/api/vehicles/oil", body, cookie);
   const identify = (body, cookie) => post("/api/vehicles/oil/chassis", body, cookie);
   const details = {
-    brand: "Volkswagen", model: "Gol", year: "2009", plate: "ABC1D23", vin: "1HGBH41JXMN109186",
+    brand: "Volkswagen", model: "Gol", year: "2010", plate: "ABC1D23", vin: "1HGBH41JXMN109186",
     engine: "1HGBH41JXMN109186 ABC-1234", ownerName: "Pessoa Teste", email: "cliente@example.com",
   };
   const owner = await login("owner");
@@ -102,17 +122,22 @@ test("pesquisa de óleo exige Premium e só apresenta recomendações com fontes
   assert.equal((await identify({ plate: "TST1A23" }, free)).status, 403);
   assert.equal((await identify({ plate: "TST2B34" }, premium)).status, 400);
   assert.equal(calls.length, 0);
+  assert.equal(searches.length, 0);
   assert.equal(chassisCalls.length, 0);
 
   const ambiguous = await lookup(details, premium);
   assert.equal(ambiguous.headers.get("cache-control"), "no-store");
   assert.deepEqual(await ambiguous.json(), { needsConfirmation: "motor" });
   assert.doesNotMatch(calls[0].body, /ABC1D23|ABC-1234|1HGBH41JXMN109186|Pessoa Teste|cliente@example.com|chave-de-teste/);
-  assert.deepEqual(JSON.parse(calls[0].body).tools, [{ googleSearch: {} }]);
+  assert.doesNotMatch(searches[0].body, /ABC1D23|ABC-1234|1HGBH41JXMN109186|Pessoa Teste|cliente@example.com/);
+  assert.equal(searches[0].headers.Authorization, "Bearer chave-tavily-de-teste");
+  assert.equal(JSON.parse(searches[0].body).search_depth, "basic");
+  assert.deepEqual(JSON.parse(searches[0].body).include_domains, ["vw.com.br"]);
+  assert.equal(JSON.parse(calls[0].body).tools, undefined);
   assert.equal(chassisCalls.length, 0);
 
   const confirmations = await Promise.all([identify({ plate: "TST1A23" }, premium), identify({ chassis }, premium)]);
-  const identification = { brand: "Volkswagen", model: "Gol Trend", year: "2009", engine: "1.0 EA111", fuel: "Flex" };
+  const identification = { brand: "Volkswagen", model: "Gol Trend", year: "2010", engine: "1.0 EA111", fuel: "Flex" };
   for (const confirmation of confirmations) {
     assert.equal(confirmation.status, 200);
     assert.deepEqual(await confirmation.json(), { identification });
@@ -123,14 +148,26 @@ test("pesquisa de óleo exige Premium e só apresenta recomendações com fontes
   assert.equal((await identify({ chassis: otherChassis }, premium)).status, 402);
 
   const resolved = await lookup(identification, premium);
-  assert.deepEqual(await resolved.json(), { text: answer, sources, suggestions });
+  assert.deepEqual(await resolved.json(), { text: answer, sources, partial: false, suggestions: "" });
+  assert.equal(searches.length, 2);
+  assert.equal(unavailableCalls.length, 1);
+  assert.equal(unavailableCalls[0].body, calls[1].body);
   assert.match(calls[1].body, /1\.0 EA111/);
   assert.doesNotMatch(calls[1].body, /9BW|TST1A23|IDENTIFICADOR DO MOTOR|DADO PRIVADO/);
+  assert.doesNotMatch(searches[1].body, /9BW|TST1A23|IDENTIFICADOR DO MOTOR|DADO PRIVADO/);
+  assert.deepEqual(JSON.parse(JSON.parse(calls[1].body).contents[0].parts[0].text).searchResults, [
+    { id: 1, ...sources[0], official: true, excerpt: "Trecho técnico do manual de teste.\n[…]\n" + evidence },
+  ]);
   assert.deepEqual(await (await lookup(details, premium)).json(), { needsConfirmation: "fontes" });
+  assert.deepEqual(JSON.parse(searches[2].body).include_domains, ["vw.com.br"]);
+  assert.equal(JSON.parse(searches[3].body).include_domains, undefined);
+  assert.equal((await lookup(details, premium)).status, 429);
+  assert.equal(calls.length, 3);
 
   const metrics = await fetch(origin + "/api/admin/api-usage", { headers: { Cookie: owner } });
   const { entries } = await metrics.json();
-  assert.equal(entries.find((item) => item.provider === "gemini").totalTokens, 450);
+  assert.equal(entries.filter((item) => item.provider === "gemini").reduce((sum, item) => sum + item.totalTokens, 0), 450);
+  assert.equal(entries.find((item) => item.model === "gemini-3.5-flash-lite").outcome, "success");
   assert.equal(entries.find((item) => item.model === "agregados-chassi" && item.outcome === "success").count, 1);
   assert.equal(entries.find((item) => item.model === "agregados-chassi" && item.outcome === "cache").count, 1);
 });

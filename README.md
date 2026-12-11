@@ -144,6 +144,17 @@ consultas reais. Quando a ficha da placa contém o chassi, o servidor reaproveit
 esse dado. O Gemini recebe somente a identificação técnica. A cobrança da
 consulta por chassi segue o serviço ativo na conta da APIBrasil.
 
+Para habilitar a busca online de óleo, configure `TAVILY_API_KEY` no servidor
+com uma chave do [plano gratuito do Tavily](https://www.tavily.com/pricing).
+Cada tentativa pode fazer até duas buscas básicas. Para Fiat e Volkswagen, a
+primeira consulta procura no site da montadora. Se faltar informação, a busca
+seguinte procura manuais identificados pelo ano e modelo. Para veículos com uma
+cópia do manual já catalogada, o servidor pode solicitar a extração dos trechos
+técnicos dessa cópia ao Tavily.
+O servidor envia os trechos encontrados ao Gemini para análise usando
+`GEMINI_API_KEY` e mostra os links das fontes citadas. Placa e chassi ficam
+fora das duas chamadas.
+
 No menu **Uso de APIs**, o dono acompanha por mês as chamadas ao Gemini, os
 tokens informados em `usageMetadata` e as respostas OBD2 reaproveitadas. A APIBrasil
 mostra as chamadas de placa, os resultados e o reaproveitamento de fichas pelo

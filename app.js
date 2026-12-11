@@ -4677,7 +4677,6 @@ const garageOilChassisField = document.getElementById("garageOilChassisField");
 const garageOilChassisHelp = document.getElementById("garageOilChassisHelp");
 const garageOilStatus = document.getElementById("garageOilStatus");
 const garageOilResult = document.getElementById("garageOilResult");
-const garageOilSuggestions = document.getElementById("garageOilSearchSuggestions").attachShadow({ mode: "open" });
 const garageOilControls = garageOilDialog.querySelectorAll("form :is(input, button)");
 let garageOilRequest = 0;
 let garageOilLookupPlate = "";
@@ -4710,8 +4709,6 @@ function clearGarageOilResult() {
   garageOilResult.hidden = true;
   document.getElementById("garageOilAnswer").textContent = "";
   document.getElementById("garageOilSources").replaceChildren();
-  garageOilSuggestions.replaceChildren();
-  garageOilSuggestions.adoptedStyleSheets = [];
 }
 
 function resetGarageOilChassis() {
@@ -4749,38 +4746,6 @@ function openGarageOil(vehicle) {
     fillGarageOilVehicle(vehicle);
   }
   garageOilDialog.showModal();
-}
-
-function renderGarageOilSuggestions(html) {
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  const tags = new Set(["a", "div", "span", "p", "strong", "small", "ol", "ul", "li", "svg", "path", "title"]);
-  const attributes = new Set(["class", "id", "dir", "role", "aria-label", "aria-hidden", "width", "height", "viewBox", "d", "fill", "stroke"]);
-  const sheets = [...template.content.querySelectorAll("style")].map((style) => {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(style.textContent);
-    return sheet;
-  });
-  for (const element of template.content.querySelectorAll("*")) {
-    if (!tags.has(element.localName)) {
-      element.remove();
-      continue;
-    }
-    const href = element.getAttribute("href");
-    for (const attribute of [...element.attributes]) {
-      if (!attributes.has(attribute.name)) element.removeAttribute(attribute.name);
-    }
-    if (element.localName === "a" && href && URL.canParse(href)) {
-      const url = new URL(href);
-      if (url.protocol === "https:" && (url.hostname === "www.google.com" || url.hostname === "www.google.com.br")) {
-        element.href = url.href;
-        element.target = "_blank";
-        element.rel = "noopener noreferrer";
-      }
-    }
-  }
-  garageOilSuggestions.adoptedStyleSheets = sheets;
-  garageOilSuggestions.replaceChildren(template.content);
 }
 
 async function runGarageOilRequest(status, action) {
@@ -4879,9 +4844,8 @@ garageOilForm.addEventListener("submit", async (event) => {
     item.append(link);
     return item;
   }));
-  renderGarageOilSuggestions(result.suggestions);
   garageOilResult.hidden = false;
-  garageOilStatus.textContent = "Pesquisa concluída.";
+  garageOilStatus.textContent = result.partial ? "As fontes confirmam apenas parte da especificação." : "Pesquisa concluída.";
 });
 const garageObdDialog = document.getElementById("garageObdDialog");
 const garageObdForm = document.getElementById("garageObdForm");

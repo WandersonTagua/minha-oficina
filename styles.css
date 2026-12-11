@@ -3045,7 +3045,6 @@ select {
 #garageOilChassisField[hidden] { display: none; }
 #garageOilAnswer { white-space: pre-line; }
 #garageOilSources a { color: var(--garage-blue); }
-#garageOilSearchSuggestions { contain: paint; margin: 12px 0; }
 .garage-obd-status { margin: 10px 0 0; }
 .garage-obd-status:empty { margin: 0; }
 .garage-obd-status.is-error { color: #ffacb0; }
