@@ -54,6 +54,7 @@ const vapidSubject = process.env.VAPID_SUBJECT || "mailto:cgerenciador@gmail.com
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || "";
 const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY || "";
 const vehicleApiUrl = process.env.VEHICLE_API_URL || "";
+const simpleVehicleApiUrl = process.env.VEHICLE_API_SIMPLE_URL || "";
 const vehicleApiProvider = String(process.env.VEHICLE_API_PROVIDER || "").trim().toLocaleLowerCase("pt-BR")
   || (vehicleApiUrl.includes("apibrasil") ? "apibrasil" : "generic");
 const usesApiBrasil = ["apibrasil", "apibrasil-agrupados"].includes(vehicleApiProvider);
@@ -778,48 +779,55 @@ function groupedVehicleFromDetails(plate, details) {
   };
 }
 
-async function lookupSharedVehicle(plate, store) {
+async function lookupSharedVehicle(plate, store, simple) {
+  const cacheKey = simple ? `simple:${plate}` : plate;
   let apiUsage;
   const consult = async (snapshot) => {
     const previous = snapshot.vehicles.find((vehicle) => vehicle.plate === plate && vehicle.technicalDetails);
     if (previous) return { vehicle: groupedVehicleFromDetails(plate, previous.technicalDetails), cached: true };
-    return lookupVehicleFromApi(plate, (entry) => { apiUsage = entry; });
+    return lookupVehicleFromApi(plate, simple, (entry) => { apiUsage = entry; });
   };
-  const pending = vehicleLookupsInProgress.get(plate);
+  const pending = vehicleLookupsInProgress.get(cacheKey);
   if (pending) {
     const result = await pending;
     return result.vehicle && !result.homolog ? { ...result, cached: true } : result;
   }
-  const operation = postgresStorage ? postgresStorage.lookupVehicle(plate, () => consult(store)) : (async () => {
+  const operation = postgresStorage ? postgresStorage.lookupVehicle(plate, () => consult(store), cacheKey) : (async () => {
+    if (simple && vehicleLookupsInProgress.has(plate)) {
+      const full = await vehicleLookupsInProgress.get(plate);
+      if (full.vehicle && !full.homolog) return { ...full, cached: true };
+    }
     const latest = await readStore();
-    const cached = latest.vehicleLookupCache?.[plate];
+    const cached = latest.vehicleLookupCache?.[plate] || latest.vehicleLookupCache?.[cacheKey];
     if (cached) return { vehicle: cached, cached: true };
     const result = await consult(latest);
     if (result.vehicle && !result.homolog) {
       const current = await readStore();
       current.vehicleLookupCache ||= {};
-      current.vehicleLookupCache[plate] = result.vehicle;
+      current.vehicleLookupCache[cacheKey] = result.vehicle;
       await writeStore(current);
     }
     return result;
   })();
-  vehicleLookupsInProgress.set(plate, operation);
+  vehicleLookupsInProgress.set(cacheKey, operation);
   try {
     return await operation;
   } finally {
-    vehicleLookupsInProgress.delete(plate);
+    vehicleLookupsInProgress.delete(cacheKey);
     if (apiUsage) await recordApiUsage(apiUsage);
   }
 }
 
-async function saveVehicleLookupForScope(plate, apiVehicle, scope) {
+async function saveVehicleLookupForScope(plate, apiVehicle, scope, simple) {
   for (let attempt = 0; ; attempt += 1) {
     const store = await readStore();
     if (scope && !store.users.some((user) => user.id === scope && user.active !== false)) {
       return withLookupVehicleModel(apiVehicle);
     }
     const existing = findVehicle(store, plate, scope);
-    if (existing && (!apiVehicle.technicalDetails || existing.technicalDetails)) return withLookupVehicleModel(existing);
+    if (existing && (existing.technicalDetails || (!simple && !apiVehicle.technicalDetails))) {
+      return withLookupVehicleModel(existing);
+    }
     const vehicle = upsertVehicle(store, plate, withLookupVehicleModel(apiVehicle), scope);
     try {
       await writeStore(store);
@@ -921,17 +929,18 @@ async function lookupOilChassis(chassis, userId) {
   return result;
 }
 
-async function lookupVehicleFromApi(plate, reportUsage) {
+async function lookupVehicleFromApi(plate, simple, reportUsage) {
   const provider = vehicleApiProvider;
-  const grouped = provider === "apibrasil-agrupados";
-  const endpoint = vehicleApiUrl || (grouped ? groupedVehicleApiUrl : "");
-  if (!endpoint || (grouped && !vehicleApiKey.trim())) return { lookupStatus: "not_configured" };
-  if (grouped && !isBrazilianPlate(plate)) return { lookupStatus: "invalid_plate" };
+  const grouped = !simple && provider === "apibrasil-agrupados";
+  const endpoint = simple ? simpleVehicleApiUrl || groupedVehicleApiUrl
+    : vehicleApiUrl || (grouped ? groupedVehicleApiUrl : "");
+  if (!endpoint || ((grouped || simple) && !vehicleApiKey.trim())) return { lookupStatus: "not_configured" };
+  if ((grouped || simple) && !isBrazilianPlate(plate)) return { lookupStatus: "invalid_plate" };
   const url = endpoint.replace("{plate}", encodeURIComponent(plate));
   const headers = vehicleAuthorizationHeader();
   const options = { headers, signal: null };
-  if (provider === "apibrasil" || grouped) {
-    const body = grouped
+  if (provider === "apibrasil" || grouped || simple) {
+    const body = simple ? { tipo: "agregados-simples", placa: plate, homolog: vehicleApiHomolog } : grouped
       ? {
           tipo: "veicular-agrupados",
           placa: plate,
@@ -939,23 +948,23 @@ async function lookupVehicleFromApi(plate, reportUsage) {
           homolog: vehicleApiHomolog,
         }
       : { placa: plate, homolog: false };
-    if (!grouped && vehicleApiType) body.tipo = vehicleApiType;
+    if (!grouped && !simple && vehicleApiType) body.tipo = vehicleApiType;
     options.method = "POST";
     options.headers = { "Content-Type": "application/json", Accept: "application/json" };
     if (headers.Authorization) options.headers.Authorization = headers.Authorization;
     options.body = JSON.stringify(body);
   }
   const at = new Date();
-  const result = await requestVehicleFromApi(url, options, { grouped, provider, plate });
+  const result = await requestVehicleFromApi(url, options, { grouped, simple, provider, plate });
   if (usesApiBrasil) {
     const outcome = result.homolog ? "homologation" : result.vehicle ? "success"
       : result.lookupStatus === "not_found" ? "no_data" : "error";
-    reportUsage({ provider: "apibrasil", outcome, at });
+    reportUsage({ provider: "apibrasil", model: simple ? "agregados-simples" : "", outcome, at });
   }
   return result;
 }
 
-async function requestVehicleFromApi(url, options, { grouped, provider, plate }) {
+async function requestVehicleFromApi(url, options, { grouped, simple, provider, plate }) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), grouped ? 12000 : 8000);
   try {
@@ -977,6 +986,22 @@ async function requestVehicleFromApi(url, options, { grouped, provider, plate })
       };
     }
     if (data.error) return { lookupStatus: "provider_error" };
+    if (simple) {
+      if (!Object.hasOwn(data, "data")) return { lookupStatus: "unexpected_response" };
+      if (!data.data || (typeof data.data === "object" && !Object.keys(data.data).length)) return { lookupStatus: "not_found" };
+      if (typeof data.data !== "object" || Array.isArray(data.data)) return { lookupStatus: "unexpected_response" };
+      const details = data.data;
+      const vehicle = cleanVehicleData({
+        plate,
+        brand: details.marca?.fabricante,
+        model: firstVehicleModel(details.marca?.modelo),
+        year: firstFilledValue(details.ano?.modelo, details.ano?.fabricacao),
+        color: details.cor,
+        source: "apibrasil-simples",
+      });
+      if (!vehicle.brand && !vehicle.model && !vehicle.year && !vehicle.color) return { lookupStatus: "not_found" };
+      return { vehicle, homolog: vehicleApiHomolog || data.homolog === true };
+    }
     const vehicle = vehicleFromApiResponse(data, plate, provider === "apibrasil" ? "apibrasil" : "api");
     return vehicle ? { vehicle } : { lookupStatus: "not_found" };
   } catch {
@@ -3430,27 +3455,36 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const scope = context.user.role === "autonomous" ? context.user.id : "";
+    const simple = usesApiBrasil && params.get("purpose") === "start-service";
+    const vehicleForForm = (vehicle) => {
+      const normalized = withLookupVehicleModel(vehicle);
+      if (!simple) return normalized;
+      const { plate, brand, model, year, color, source } = normalized;
+      return { plate, brand, model, year, color, source };
+    };
+    const usageModel = simple ? "agregados-simples" : "";
     const existing = findVehicle(context.store, plate, scope);
-    if (existing && (vehicleApiProvider !== "apibrasil-agrupados" || existing.technicalDetails)) {
-      if (usesApiBrasil && (existing.technicalDetails || existing.source === "apibrasil")) {
-        await recordApiUsage({ provider: "apibrasil", outcome: "cache" });
+    if (existing && (existing.technicalDetails
+        || (simple ? existing.source === "apibrasil-simples" : vehicleApiProvider !== "apibrasil-agrupados"))) {
+      if (usesApiBrasil && (existing.technicalDetails || ["apibrasil", "apibrasil-simples"].includes(existing.source))) {
+        await recordApiUsage({ provider: "apibrasil", model: usageModel, outcome: "cache" });
       }
-      sendJson(response, 200, { found: true, source: "local", vehicle: withLookupVehicleModel(existing) });
+      sendJson(response, 200, { found: true, source: "local", vehicle: vehicleForForm(existing) });
       return;
     }
-    const { vehicle: apiVehicle, homolog, cached, lookupStatus, upstreamStatus } = await lookupSharedVehicle(plate, context.store);
+    const { vehicle: apiVehicle, homolog, cached, lookupStatus, upstreamStatus } = await lookupSharedVehicle(plate, context.store, simple);
     if (apiVehicle) {
       if (homolog) {
-        sendJson(response, 200, { found: true, homolog: true, source: apiVehicle.source, vehicle: apiVehicle });
+        sendJson(response, 200, { found: true, homolog: true, source: apiVehicle.source, vehicle: vehicleForForm(apiVehicle) });
         return;
       }
-      const vehicle = await saveVehicleLookupForScope(plate, apiVehicle, scope);
-      if (cached && usesApiBrasil) await recordApiUsage({ provider: "apibrasil", outcome: "cache" });
-      sendJson(response, 200, { found: true, source: cached ? "local" : vehicle.source || "api", vehicle });
+      const vehicle = await saveVehicleLookupForScope(plate, vehicleForForm(apiVehicle), scope, simple);
+      if (cached && usesApiBrasil) await recordApiUsage({ provider: "apibrasil", model: usageModel, outcome: "cache" });
+      sendJson(response, 200, { found: true, source: cached ? "local" : vehicle.source || "api", vehicle: vehicleForForm(vehicle) });
       return;
     }
     if (existing) {
-      sendJson(response, 200, { found: true, source: "local", vehicle: withLookupVehicleModel(existing), lookupStatus, upstreamStatus });
+      sendJson(response, 200, { found: true, source: "local", vehicle: vehicleForForm(existing), lookupStatus, upstreamStatus });
       return;
     }
     sendJson(response, 200, { found: false, source: lookupStatus === "not_configured" ? "none" : "api", vehicle: { plate }, lookupStatus, upstreamStatus });

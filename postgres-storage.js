@@ -326,22 +326,25 @@ function createPostgresStorage(connectionString, createEmptyStore) {
         `, [job.id, job.attempts, 10 * job.attempts, JSON.stringify(channels)])
         : pool.query("DELETE FROM minha_oficina_dev.notification_outbox WHERE id = $1 AND attempts = $2", [job.id, job.attempts]));
     },
-    async lookupVehicle(plate, consult) {
+    async lookupVehicle(plate, consult, cacheKey = plate) {
       await initialize();
       return run(async () => {
-        const lookup = "SELECT payload FROM minha_oficina_dev.vehicle_lookup WHERE plate = $1";
-        const { rows: [cached] } = await pool.query(lookup, [plate]);
+        const lookup = `
+          SELECT payload FROM minha_oficina_dev.vehicle_lookup
+          WHERE plate IN ($1, $2) ORDER BY (plate = $1) DESC LIMIT 1
+        `;
+        const { rows: [cached] } = await pool.query(lookup, [plate, cacheKey]);
         if (cached) return { vehicle: cached.payload, cached: true };
         const client = await vehicleLookupPool.connect();
         try {
           await client.query("BEGIN");
           await client.query("SELECT pg_advisory_xact_lock(hashtext('minha_oficina_vehicle_lookup'), hashtext($1))", [plate]);
-          const { rows: [existing] } = await client.query(lookup, [plate]);
+          const { rows: [existing] } = await client.query(lookup, [plate, cacheKey]);
           const result = existing ? { vehicle: existing.payload, cached: true } : await consult();
           if (!existing && result.vehicle && !result.homolog) {
             await client.query(
               "INSERT INTO minha_oficina_dev.vehicle_lookup (plate, payload) VALUES ($1, $2::jsonb)",
-              [plate, JSON.stringify(result.vehicle)],
+              [cacheKey, JSON.stringify(result.vehicle)],
             );
           }
           await client.query("COMMIT");

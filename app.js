@@ -4241,7 +4241,9 @@ async function lookupVehicleForForm(form) {
   details.hidden = true;
   status.textContent = "Consultando placa...";
   try {
-    const data = await api(`/api/vehicles/lookup?plate=${encodeURIComponent(plate)}`);
+    const params = new URLSearchParams({ plate });
+    if (!standalone) params.set("purpose", "start-service");
+    const data = await api(`/api/vehicles/lookup?${params}`);
     if (!isCurrentLookup()) return;
     const vehicle = data.vehicle || {};
     if (standalone && data.found) {

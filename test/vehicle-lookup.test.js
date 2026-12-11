@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homologação", async (context) => {
+test("consultas de placa separam ficha simples e completa, reutilizam fichas reais e não gravam homologação", async (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "minha-oficina-vehicle-"));
   const dataFile = path.join(directory, "store.json");
   const calls = [];
@@ -24,6 +24,22 @@ test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homo
     const query = JSON.parse(body);
     calls.push({ body: query, method: request.method, auth: request.headers.authorization });
     response.setHeader("Content-Type", "application/json");
+    if (query.tipo === "agregados-simples") {
+      if (query.placa === "SIM3A45") {
+        response.statusCode = 403;
+        response.end(JSON.stringify({ error: true }));
+        return;
+      }
+      response.end(JSON.stringify({
+        error: false, homolog: query.placa === "SIM2A34", user: { email: "provedor@example.com" },
+        data: {
+          placa: query.placa, marca: { fabricante: "Marca Simples", modelo: "Modelo Simples" },
+          ano: { fabricacao: "2007", modelo: "2008" }, cor: "Prata",
+          chassi: "9BWKB05Z47410137", estado: { municipio: "São Paulo", uf: "SP" },
+        },
+      }));
+      return;
+    }
     if (query.placa === "ABC3D45") {
       response.statusCode = 403;
       response.end(JSON.stringify({ error: "Dados privados do provedor" }));
@@ -53,6 +69,7 @@ test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homo
   process.env.MEDIA_DIR = path.join(directory, "media");
   process.env.VEHICLE_API_PROVIDER = "apibrasil-agrupados";
   process.env.VEHICLE_API_URL = await start(provider);
+  process.env.VEHICLE_API_SIMPLE_URL = process.env.VEHICLE_API_URL;
   process.env.VEHICLE_API_KEY = "credencial-ficticia";
   process.env.VEHICLE_API_HOMOLOG = "false";
   process.env.DEV_SEED_ENABLED = "false";
@@ -68,8 +85,10 @@ test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homo
   });
   assert.equal(setup.status, 201);
   const cookie = setup.headers.get("set-cookie").split(";")[0];
-  const lookup = async (plate, session = cookie) => {
-    const response = await fetch(`${base}/api/vehicles/lookup?plate=${plate}`, { headers: { Cookie: session } });
+  const lookup = async (plate, session = cookie, purpose) => {
+    const params = new URLSearchParams({ plate });
+    if (purpose) params.set("purpose", purpose);
+    const response = await fetch(`${base}/api/vehicles/lookup?${params}`, { headers: { Cookie: session } });
     assert.equal(response.status, 200);
     return response.json();
   };
@@ -154,15 +173,45 @@ test("consulta agrupada reutiliza fichas reais entre os perfis e não grava homo
   assert.equal((await lookup("ABC2D34", employeeCookie)).homolog, true);
   assert.equal(callCount("ABC2D34"), 2);
 
+  const startService = (plate, session = autonomousCookie) => lookup(plate, session, "start-service");
+  const basic = await startService("sim1a23");
+  assert.deepEqual(basic.vehicle, {
+    plate: "SIM1A23", brand: "Marca Simples", model: "Modelo Simples", year: "2008", color: "Prata",
+    source: "apibrasil-simples",
+  });
+  assert.deepEqual(calls.at(-1), {
+    method: "POST", auth: "Bearer credencial-ficticia",
+    body: { tipo: "agregados-simples", placa: "SIM1A23", homolog: false },
+  });
+  assert.equal((await startService("SIM1A23", employeeCookie)).source, "local");
+  assert.equal(callCount("SIM1A23"), 1);
+  const complete = await lookup("SIM1A23", autonomousCookie);
+  assert.deepEqual(complete.vehicle.technicalDetails, technicalDetails);
+  assert.equal(calls.at(-1).body.tipo, "veicular-agrupados");
+  assert.equal(callCount("SIM1A23"), 2);
+  const reused = await startService("TST1A23", employeeCookie);
+  assert.equal(reused.source, "local");
+  assert.equal(reused.vehicle.model, "Modelo Exemplo");
+  assert.equal(reused.vehicle.technicalDetails, undefined);
+  assert.equal(callCount("TST1A23"), 1);
+  assert.equal((await startService("SIM2A34")).homolog, true);
+  assert.equal((await startService("SIM2A34")).homolog, true);
+  assert.equal(callCount("SIM2A34"), 2);
+  assert.equal((await startService("SIM3A45")).upstreamStatus, 403);
+  assert.equal(callCount("SIM3A45"), 1);
+  assert.equal(calls.at(-1).body.tipo, "agregados-simples");
+
   const report = await fetch(base + "/api/admin/api-usage", { headers: { Cookie: cookie } });
   assert.equal(report.status, 200);
   const { entries } = await report.json();
   const apiBrasil = entries.filter((entry) => entry.provider === "apibrasil");
-  const count = (outcome) => apiBrasil.find((entry) => entry.outcome === outcome).count;
+  const count = (outcome, model = "") => apiBrasil.find((entry) => entry.outcome === outcome && entry.model === model).count;
   assert.equal(apiBrasil.filter((entry) => entry.outcome !== "cache").reduce((sum, entry) => sum + entry.count, 0), calls.length);
   assert.equal(count("error"), 2);
   assert.equal(count("no_data"), 1);
   assert.equal(count("homologation"), 2);
+  assert.equal(count("homologation", "agregados-simples"), 2);
+  assert.equal(count("success", "agregados-simples"), 1);
   assert.ok(count("cache") > 0);
   assert.doesNotMatch(JSON.stringify(apiBrasil), /ABC1D23|credencial-ficticia/);
 });
