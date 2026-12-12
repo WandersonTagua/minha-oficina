@@ -3080,6 +3080,7 @@ function renderHistoryRecords(history, query) {
 
 function setGarageSalesFilter(open) {
   document.getElementById("garageSalesFilter").setAttribute("aria-expanded", String(open));
+  document.getElementById("autonomousSalesForm").hidden = state.user?.role === "autonomous" && !open;
 }
 
 const salesCalendar = new Intl.DateTimeFormat("pt-BR", {
@@ -3118,6 +3119,7 @@ async function searchAutonomousSales(event) {
   const button = form.querySelector("button");
   const from = form.elements.from.value;
   const to = form.elements.to.value;
+  const autonomous = user?.role === "autonomous";
   salesSearch?.abort();
   salesSearch = null;
   if (from > to) {
@@ -3128,33 +3130,32 @@ async function searchAutonomousSales(event) {
   const search = new AbortController();
   salesSearch = search;
   results.replaceChildren(createElement("p", "service-meta", "Buscando serviços finalizados…"));
+  if (autonomous) {
+    const [year, month] = from.split("-");
+    const monthEnd = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
+    const currentMonth = currentSalesPeriod();
+    const isMonth = from.endsWith("-01") && (to === `${year}-${month}-${monthEnd}`
+      || (from === currentMonth.from && to === currentMonth.to));
+    document.getElementById("garageSalesRevenueLabel").textContent = isMonth ? "Faturamento do mês" : "Faturamento no período";
+    document.getElementById("garageSalesPeriod").textContent =
+      from === to ? formatCalendarDate(from) : `${formatCalendarDate(from)} a ${formatCalendarDate(to)}`;
+    document.getElementById("garageSalesRevenue").textContent = "—";
+    document.getElementById("garageSalesTicket").textContent = "—";
+    document.getElementById("garageSalesCount").textContent = "";
+  }
   button.disabled = true;
   try {
     const params = new URLSearchParams({ from, to });
     const report = await api(`/api/services/sales?${params}`, { signal: search.signal, cache: "no-store" });
     if (state.user !== user || salesSearch !== search) return;
-    if (user.role === "autonomous") {
+    if (autonomous) {
       const count = report.services.length;
       const pricedCount = count - report.withoutAmount;
-      const totals = createElement("div", "garage-sales-metrics");
-      const [year, month] = from.split("-");
-      const monthEnd = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
-      const currentMonth = currentSalesPeriod();
-      const isMonth = from.endsWith("-01") && (to === `${year}-${month}-${monthEnd}`
-        || (from === currentMonth.from && to === currentMonth.to));
-      const revenue = createElement("div", "garage-sales-metric garage-sales-revenue");
-      revenue.append(
-        createElement("span", "", isMonth ? "Faturamento do mês" : "Faturamento no período"),
-        createElement("strong", "", formatCurrency(report.totalCents / 100)),
-        createElement("small", "", from === to ? formatCalendarDate(from) : `${formatCalendarDate(from)} a ${formatCalendarDate(to)}`),
-      );
-      const ticket = createElement("div", "garage-sales-metric");
-      ticket.append(
-        createElement("span", "", "Ticket médio"),
-        createElement("strong", "", pricedCount ? formatCurrency(Math.round(report.totalCents / pricedCount) / 100) : "—"),
-        createElement("small", "", `${count} ${count === 1 ? "ordem concluída" : "ordens concluídas"}`),
-      );
-      totals.append(revenue, ticket);
+      document.getElementById("garageSalesRevenue").textContent = formatCurrency(report.totalCents / 100);
+      document.getElementById("garageSalesTicket").textContent =
+        pricedCount ? formatCurrency(Math.round(report.totalCents / pricedCount) / 100) : "—";
+      document.getElementById("garageSalesCount").textContent =
+        `${count} ${count === 1 ? "ordem concluída" : "ordens concluídas"}`;
       const list = createElement("section", "garage-sales-list");
       list.append(createElement("h3", "", "Últimos serviços faturados"));
       if (!count) list.append(createElement("p", "service-meta", "Nenhum serviço finalizado no período."));
@@ -3173,11 +3174,10 @@ async function searchAutonomousSales(event) {
         if (service.serviceItems?.length) item.append(createServiceItemsList(service.serviceItems));
         list.append(item);
       }
-      results.replaceChildren(totals, list);
+      results.replaceChildren(list);
       if (event.submitter && form.elements.from.value === from && form.elements.to.value === to) {
         if (form.contains(document.activeElement)) {
-          results.focus({ preventScroll: true });
-          results.scrollIntoView({ block: "nearest" });
+          document.getElementById("garageSalesFilter").focus({ preventScroll: true });
         }
         setGarageSalesFilter(false);
       }

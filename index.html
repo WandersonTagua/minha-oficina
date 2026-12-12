@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=100" />
+    <link rel="stylesheet" href="/styles.css?v=101" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -1027,8 +1027,24 @@
                 <div><h2>Serviços vendidos</h2><p class="garage-sales-caption">Resumo financeiro e ordens faturadas.</p></div>
                 <button class="garage-records-back" type="button" data-garage-section="mechanicalTom">← Voltar</button>
               </header>
-              <button class="garage-records-back garage-sales-filter" id="garageSalesFilter" type="button"
-                aria-expanded="false" aria-controls="autonomousSalesForm">Alterar período</button>
+              <div class="garage-sales-metrics">
+                <div class="garage-sales-metric garage-sales-revenue">
+                  <span id="garageSalesRevenueLabel">Faturamento do mês</span>
+                  <strong id="garageSalesRevenue">—</strong>
+                  <div class="garage-sales-period">
+                    <small id="garageSalesPeriod">—</small>
+                    <button class="garage-sales-filter" id="garageSalesFilter" type="button" aria-label="Alterar período"
+                      title="Alterar período" aria-expanded="false" aria-controls="autonomousSalesForm">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Zm10-10 4 4"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="garage-sales-metric">
+                  <span>Ticket médio</span>
+                  <strong id="garageSalesTicket">—</strong>
+                  <small id="garageSalesCount"></small>
+                </div>
+              </div>
               <form class="service-response-form" id="autonomousSalesForm">
                 <div class="form-grid">
                   <label class="field"><span>Data inicial</span><input name="from" type="date" required /></label>
@@ -1240,6 +1256,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=100"></script>
+    <script src="/app.js?v=101"></script>
   </body>
 </html>
