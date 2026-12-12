@@ -4,6 +4,100 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+test("pesquisa de óleo lê tabelas com ligaturas e aplica a unidade do cabeçalho", async (context) => {
+  process.env.GEMINI_API_KEY = "chave-de-teste";
+  process.env.TAVILY_API_KEY = "chave-tavily-de-teste";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  const manual = {
+    url: "https://www.fiat.com.br/manual-strada-2027-teste.pdf",
+    title: "Manual da Strada 2027 de teste",
+  };
+  const capacity = "Cárter do motor e ﬁltro 3,5 3,4";
+  const lubricant = "Motor 1.3 Flex: SAE 0W-20. Norma Fiat 9.55535 - classe GSX.";
+  const findings = [
+    { field: "viscosidade", value: "SAE 0W-20", quote: lubricant, sourceId: 1 },
+    { field: "norma", value: "Fiat 9.55535 - classe GSX", quote: lubricant, sourceId: 1 },
+    { field: "capacidade", value: "3,4", quote: capacity, sourceId: 1 },
+  ];
+  const calls = [];
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push(url);
+    if (url === "https://api.tavily.com/search") {
+      return Response.json({ results: [{
+        ...manual,
+        content: "Manual do proprietário da Strada.",
+        raw_content: [
+          "Abastecimentos em litros. MOTOR 1.0 | MOTOR 1.3", capacity,
+          "Outras instruções do manual. ".repeat(60), lubricant,
+        ].join("\n"),
+      }] });
+    }
+    assert.match(url, /^https:\/\/generativelanguage\.googleapis\.com\//);
+    const { contents } = JSON.parse(options.body);
+    const { searchResults } = JSON.parse(contents[0].parts[0].text);
+    const excerpt = searchResults[0].excerpt.normalize("NFKC");
+    const visibleFindings = findings.filter(({ quote }) => excerpt.includes(quote.normalize("NFKC")));
+    const answer = { status: visibleFindings.length === 3 ? "confirmado" : "parcial", findings: visibleFindings };
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(answer) }] } }] });
+  });
+  const result = await researchEngineOil({
+    brand: "Fiat", model: "FIAT/STRADA ENDURAN CS13", year: "2027", engine: "1.3 Firefly",
+  }, "strada-test", async () => {});
+  assert.equal(result.status, 200);
+  assert.equal(result.body.partial, false);
+  assert.match(result.body.text, /SAE 0W-20.*Fiat 9\.55535 - classe GSX.*3,4 L/s);
+  assert.deepEqual(result.body.sources, [{ uri: manual.url, title: manual.title }]);
+  assert.equal(calls.length, 2);
+});
+
+test("abre o manual que a busca encontrou quando o trecho inicial não contém a tabela", async (context) => {
+  process.env.GEMINI_API_KEY = "chave-de-teste";
+  process.env.TAVILY_API_KEY = "chave-tavily-de-teste";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  const uri = "https://www.fiat.com.br/manual-argo-2024-teste.pdf";
+  const capacity = "Cárter do motor e filtro 2,54 3,36 3,36";
+  const lubricant = "Motor 1.3 Flex: SAE 0W-20, norma Fiat 9.55535 - classe GSX.";
+  const calls = [];
+  context.mock.method(globalThis, "fetch", async (url, { body }) => {
+    const request = JSON.parse(body);
+    calls.push(url);
+    if (url.endsWith("/search")) {
+      assert.deepEqual(request.include_domains, ["fiat.com.br"]);
+      return Response.json({ results: [{ url: uri, title: "Manual Argo 2024", content: "Introdução e índice." }] });
+    }
+    if (url.endsWith("/extract")) {
+      assert.deepEqual(request.urls, [uri]);
+      assert.match(request.query, /1\.3/);
+      return Response.json({ results: [{ url: uri, raw_content: `Abastecimentos em litros. ${capacity}\n${lubricant}` }] });
+    }
+    const { searchResults } = JSON.parse(request.contents[0].parts[0].text);
+    assert.equal(searchResults.length, 1);
+    assert.ok(searchResults[0].excerpt.includes(capacity));
+    assert.match(request.systemInstruction.parts[0].text, /linha completa/);
+    const findings = [
+      { field: "viscosidade", value: "SAE 0W-20", quote: lubricant, sourceId: 1 },
+      { field: "norma", value: "Fiat 9.55535 - classe GSX", quote: lubricant, sourceId: 1 },
+      { field: "capacidade", value: "3,36", quote: capacity, sourceId: 1 },
+    ];
+    const text = JSON.stringify({ status: "confirmado", findings });
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }] });
+  });
+  const result = await researchEngineOil({
+    brand: "Fiat", model: "FIAT/ARGO TREKKING 1.3", year: "2024", engine: "1.3",
+  }, "argo-test", async () => {});
+  assert.equal(result.status, 200);
+  assert.equal(result.body.partial, false);
+  assert.match(result.body.text, /SAE 0W-20.*Fiat 9\.55535 - classe GSX.*3,36 L/s);
+  assert.deepEqual(calls.slice(0, 2), ["https://api.tavily.com/search", "https://api.tavily.com/extract"]);
+  assert.equal(calls.length, 3);
+});
+
 test("pesquisa de óleo exige Premium e usa as fontes do Tavily para a análise do Gemini", async (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "minha-oficina-oil-"));
   process.env.DATA_FILE = path.join(directory, "store.json");
