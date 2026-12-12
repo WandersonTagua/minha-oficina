@@ -117,7 +117,7 @@ test("o service worker preserva o app salvo quando o servidor está indisponíve
 
   network = new Response("<html>Erro temporário</html>", { headers: { "Content-Type": "text/html" } });
   assert.equal(await shellFetch("/app.js?v=100", "script"), savedScript);
-  assert.equal((await shellFetch("/styles.css?v=99", "style")).type, "error");
+  assert.equal((await shellFetch("/styles.css?v=100", "style")).type, "error");
   assert.deepEqual(writes, []);
 
   network = new Response("const app = false;", { headers: { "Content-Type": "text/javascript" } });
