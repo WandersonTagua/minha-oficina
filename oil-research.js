@@ -171,7 +171,7 @@ async function searchOilManual(query, domains, officialOnly) {
     signal: AbortSignal.timeout(12_000),
     body: JSON.stringify({
       query, search_depth: "basic", max_results: 6, country: "brazil", auto_parameters: false,
-      exact_match: !officialOnly, language: "pt", include_answer: false, include_raw_content: "text", include_usage: true,
+      language: "pt", include_answer: false, include_raw_content: "text", include_usage: true,
       ...(officialOnly && { include_domains: domains }),
     }),
   });

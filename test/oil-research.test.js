@@ -27,6 +27,10 @@ test("pesquisa de óleo exige Premium e usa as fontes do Tavily para a análise 
     if (url === "https://api.tavily.com/extract") return Promise.resolve(Response.json({ results: [] }));
     if (url === "https://api.tavily.com/search") {
       searches.push(options);
+      const request = JSON.parse(options.body);
+      if (request.exact_match && !/"[^"]+"/.test(request.query)) {
+        return Promise.resolve(new Response(null, { status: 400 }));
+      }
       if (searches.length === 5) return Promise.resolve(new Response(null, { status: 432 }));
       if (searches.length === 4) return Promise.resolve(Response.json({ results: [] }));
       return Promise.resolve(Response.json({ results: [
