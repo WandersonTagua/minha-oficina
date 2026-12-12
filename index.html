@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=102" />
+    <link rel="stylesheet" href="/styles.css?v=104" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -516,6 +516,8 @@
                   <small id="profileWorkshopLogoHint">Use uma imagem quadrada (1:1), de preferência 512 × 512 pixels, em JPG, PNG ou WebP.</small>
                   <input id="profileWorkshopLogo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profileWorkshopLogoHint" />
                   <img id="profileWorkshopLogoPreview" class="workshop-logo-preview" alt="Prévia da foto da oficina" hidden />
+                  <button class="button button-secondary" id="profileWorkshopLogoRemove" type="button" hidden>Remover foto</button>
+                  <small id="profileWorkshopLogoStatus" role="status"></small>
                 </div>
                 <div class="field field-wide" id="workshopLocationField">
                   <span>Localização da oficina</span>
@@ -1088,22 +1090,21 @@
     </dialog>
     <dialog id="garageOilDialog" class="garage-calculator garage-oil-dialog" aria-labelledby="garageOilTitle">
       <header><h2 id="garageOilTitle">Tabela de Óleo</h2><button id="closeGarageOil" type="button" aria-label="Fechar consulta de óleo">×</button></header>
-      <form id="garageOilPlateForm">
+      <form id="garageOilForm" novalidate>
+        <small>Use a placa ou preencha os dados do veículo.</small>
         <label class="field">Placa do veículo
-          <input name="plate" placeholder="ABC-1234 ou ABC1D23" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+          <input name="plate" placeholder="ABC-1234 ou ABC1D23" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" />
         </label>
-        <button class="button button-secondary" type="submit">Buscar veículo pela placa</button>
-      </form>
-      <form id="garageOilForm">
-        <p>Confira os dados para pesquisar o óleo de motor.</p>
-        <div class="form-grid">
-          <label class="field">Marca<input name="brand" maxlength="64" required /></label>
-          <label class="field">Modelo e versão<input name="model" maxlength="80" required /></label>
-          <label class="field">Ano-modelo<input name="year" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required /></label>
-          <label class="field">Combustível<input name="fuel" maxlength="50" /></label>
-          <label class="field field-wide">Motor ou código do motor<input name="engine" maxlength="64" placeholder="Ex.: 1.0 EA111" /></label>
-        </div>
-        <small>A pesquisa online usa a identificação técnica do veículo. Digite somente os dados acima.</small>
+        <details id="garageOilVehicleDetails">
+          <summary>Dados do veículo</summary>
+          <div class="form-grid">
+            <label class="field">Marca<input name="brand" maxlength="64" required /></label>
+            <label class="field">Modelo e versão<input name="model" maxlength="80" required /></label>
+            <label class="field">Ano-modelo<input name="year" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required /></label>
+            <label class="field">Combustível<input name="fuel" maxlength="50" /></label>
+            <label class="field field-wide">Motor ou código do motor<input name="engine" maxlength="64" placeholder="Ex.: 1.0 turbo" /></label>
+          </div>
+        </details>
         <button class="button button-primary" type="submit">Pesquisar óleo</button>
       </form>
       <p id="garageOilStatus" class="garage-obd-status" role="status"></p>
@@ -1115,7 +1116,7 @@
         <button class="button button-secondary" type="submit">Confirmar pelo chassi</button>
       </form>
       <div id="garageOilResult" class="garage-obd-result" hidden>
-        <h3>Resposta da Minha Oficina AI</h3>
+        <h3 id="garageOilResultTitle">Resposta da Minha Oficina AI</h3>
         <p id="garageOilAnswer"></p>
         <h4>Fontes da pesquisa</h4>
         <ul id="garageOilSources"></ul>
@@ -1256,6 +1257,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=102"></script>
+    <script src="/app.js?v=104"></script>
   </body>
 </html>

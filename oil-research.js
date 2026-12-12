@@ -3,9 +3,14 @@ const tavilyApiKey = process.env.TAVILY_API_KEY?.trim();
 const model = "gemini-3.1-flash-lite";
 const fallbackModel = "gemini-3.5-flash-lite";
 const manufacturerDomains = new Map([
+  ["chevrolet", ["chevrolet.com.br"]],
   ["fiat", ["fiat.com.br"]],
   ["volkswagen", ["vw.com.br"]],
 ]);
+const onix2024Manual = {
+  uri: "https://meu.chevrolet.com.br/content/dam/gmownercenter/gmsa/gmbr/dynamic/manuals/2024/chevrolet/Onix/pt/om_ng-chevrolet_Onix_my24-pt_BR.pdf#page=282",
+  title: "Chevrolet Onix e Onix Plus 2024 — Manual do Proprietário",
+};
 const manualCopies = new Map([
   ["fiat:argo:2023", {
     uri: "https://pt.scribd.com/document/675838341/handbook-argo-2023-2023",
@@ -83,8 +88,8 @@ function readSearchResults(data, domains) {
 function technicalExcerpt(entry) {
   const page = typeof entry.raw_content === "string" ? entry.raw_content : "";
   const passages = [
-    /cárter (?:do motor )?(?:e|com) filtro|quantidade de óleo (?:do motor )?com (?:a )?troca do filtro/i,
-    /norma\s+\w+\s+\d[\d.]+/i,
+    /cárter (?:do motor )?(?:e|com) filtro|quantidade de óleo (?:no cárter|(?:do motor )?com (?:a )?troca do filtro)/i,
+    /norma\s+\w+\s+\d[\d.]+|dexos\s*\d/i,
     /(?:SAE\s*)?\d{1,2}W[- ]?\d{2}/i,
     /especifica[çc][aã]o de óleo|abastecer com óleo o motor/i,
   ].map((pattern) => {
@@ -197,6 +202,24 @@ async function researchEngineOil(body, userId, recordUsage) {
   if (!vehicle.marca || !vehicle.modelo || !vehicle.anoModelo) {
     return { status: 400, body: { error: "Informe a marca, o modelo e o ano-modelo do veículo." } };
   }
+  const brand = vehicle.marca.toLowerCase().replace(/^vw$/, "volkswagen").replace(/^(?:gm|gm\/chevrolet|chevrolet\/gm)$/, "chevrolet");
+  const modelWords = vehicle.modelo.toLowerCase().split(/[\s/]+/);
+  const family = modelWords.find((word) => ![brand, "vw", "gm", "chev"].includes(word)) || modelWords[0];
+  if (brand === "chevrolet" && family === "onix" && vehicle.anoModelo === "2024") {
+    const identification = `${vehicle.modelo} ${vehicle.motor}`;
+    const turbo = /\b1[.,]0(?:\s*l)?(?:\s+l3)?\s+turbo\b/i.test(identification)
+      || (/\b(?:10t|1[.,]0t)(?:at|mt|tb)?\b/i.test(vehicle.modelo) && /\b(?:998|999|1000)\s*cm\b/i.test(vehicle.motor));
+    const conflicting = /\b(?:aspirad[oa]|sem turbo|1[.,][1-9])\b/i.test(identification);
+    if (turbo && !conflicting) {
+      return { status: 200, body: {
+        text: "Viscosidade: SAE 5W-30\nNorma: dexos1\nCapacidade com troca do filtro: 3,75 L",
+        sources: [onix2024Manual],
+        partial: false,
+        suggestions: "",
+        verifiedManual: true,
+      } };
+    }
+  }
   if (!geminiApiKey || !tavilyApiKey) {
     return { status: 503, body: { error: "A pesquisa online de óleo ainda não está configurada neste ambiente." } };
   }
@@ -208,11 +231,11 @@ async function researchEngineOil(body, userId, recordUsage) {
   recentRequests.push({ userId, at });
   activeUsers.add(userId);
   try {
-    const brand = vehicle.marca.toLowerCase().replace(/^vw$/, "volkswagen");
-    const modelWords = vehicle.modelo.toLowerCase().split(" ");
-    const family = [brand, "vw"].includes(modelWords[0]) && modelWords[1] ? modelWords[1] : modelWords[0];
     const domains = manufacturerDomains.get(brand) || [];
-    const manualQuery = `${vehicle.marca} ${vehicle.modelo} ${vehicle.anoModelo} manual do proprietário óleo do motor`;
+    const modelIncludesEngine = vehicle.modelo.toLowerCase().includes(vehicle.motor.toLowerCase());
+    const identification = [brand === "chevrolet" ? "Chevrolet" : vehicle.marca, vehicle.modelo, vehicle.anoModelo,
+      modelIncludesEngine ? "" : vehicle.motor, vehicle.combustivel].filter(Boolean).join(" ");
+    const manualQuery = `${identification} manual do proprietário óleo do motor`;
     let officialResults = [];
     let partial;
     if (domains.length) {
@@ -231,9 +254,7 @@ async function researchEngineOil(body, userId, recordUsage) {
       if (result.status !== 200 || (!result.body.partial && result.body.needsConfirmation !== "fontes")) return result;
       if (result.body.partial) partial = result;
     }
-    const modelIncludesEngine = vehicle.modelo.toLowerCase().includes(vehicle.motor.toLowerCase());
-    const identification = [vehicle.marca, vehicle.modelo, vehicle.anoModelo, modelIncludesEngine ? "" : vehicle.motor, vehicle.combustivel];
-    const query = `${identification.filter(Boolean).join(" ")} "manual" lubrificação óleo motor capacidade com filtro`;
+    const query = `${identification} manual do proprietário óleo do motor viscosidade capacidade com filtro`;
     const wider = await searchOilManual(query, domains, false);
     if (!wider.results) return partial || wider;
     const additional = wider.results.filter((source) => matchesManual(source, vehicle, family)

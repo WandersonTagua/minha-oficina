@@ -273,6 +273,16 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(profile.body.user.organizationLogo, "data:image/png;base64,AA==");
     assert.match((await request(baseUrl, "/api/tv?org=oficina-teste")).body.organization.logo, /^\/api\/tv\/logo\?/);
 
+    const profileFields = { name: "Gestor Oficina Teste", shop: "Oficina Teste", specialty: "Gestão", phone: "75999999999" };
+    const saveProfile = (body) => request(baseUrl, "/api/profile", { method: "PUT", cookie: managerCookie, body });
+    assert.equal((await saveProfile({ ...profileFields, organizationLogo: "" })).response.status, 400);
+    assert.equal((await saveProfile(profileFields)).body.user.organizationLogo, profile.body.user.organizationLogo);
+    const removed = await saveProfile({ ...profileFields, organizationLogo: null });
+    assert.equal(removed.response.status, 200);
+    assert.equal(removed.body.user.organizationLogo, "");
+    assert.deepEqual(removed.body.user.organizationLocation, profile.body.user.organizationLocation);
+    assert.equal((await request(baseUrl, "/api/tv?org=oficina-teste")).body.organization.logo, "");
+
     for (const location of [
       { workshopLatitude: "91", workshopLongitude: "0" },
       { workshopLatitude: "0", workshopLongitude: "181" },
@@ -296,7 +306,7 @@ test("fluxos críticos da oficina", async (context) => {
     const logoUpdate = await request(baseUrl, "/api/profile", {
       method: "PUT",
       cookie: mechanicCookie,
-      body: { organizationLogo: "data:image/png;base64,AQ==" },
+      body: { organizationLogo: null },
     });
     assert.equal(logoUpdate.response.status, 403);
 

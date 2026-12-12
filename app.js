@@ -29,6 +29,7 @@ const state = {
   teamMode: "list",
   inviteToken: "",
   profileEditing: false,
+  profileWorkshopLogoRemoved: false,
   attendance: {
     queue: [],
     mine: null,
@@ -115,6 +116,8 @@ const elements = {
   profileWorkshopLogoField: document.querySelector("#profileWorkshopLogoField"),
   profileWorkshopLogo: document.querySelector("#profileWorkshopLogo"),
   profileWorkshopLogoPreview: document.querySelector("#profileWorkshopLogoPreview"),
+  profileWorkshopLogoRemove: document.querySelector("#profileWorkshopLogoRemove"),
+  profileWorkshopLogoStatus: document.querySelector("#profileWorkshopLogoStatus"),
   profileView: document.querySelector("#profileView"),
   profileEditButton: document.querySelector("#profileEditButton"),
   profileSectionTitle: document.querySelector("#profileSectionTitle"),
@@ -3284,8 +3287,9 @@ function renderProfile() {
   elements.workshopLocationField.hidden = !isOperationalRole(role);
   elements.profileWorkshopLogoField.hidden = role !== "manager" || !state.user?.organizationId;
   if (!state.profileEditing) {
+    state.profileWorkshopLogoRemoved = false;
     elements.profileWorkshopLogo.value = "";
-    showWorkshopLogoPreview(state.user?.organizationLogo);
+    showWorkshopLogoPreview();
   }
   elements.workshopLatitude.value = location.latitude ?? "";
   elements.workshopLongitude.value = location.longitude ?? "";
@@ -3306,30 +3310,43 @@ function setProfileEditMode(editing) {
   if (!editing) showManualWorkshopLocation(false);
 }
 
-function showWorkshopLogoPreview(source) {
+function showWorkshopLogoPreview(source = state.profileWorkshopLogoRemoved ? "" : state.user?.organizationLogo) {
   const preview = elements.profileWorkshopLogoPreview;
   preview.hidden = !source;
   if (source) preview.src = source;
   else preview.removeAttribute("src");
+  const removing = state.profileWorkshopLogoRemoved;
+  elements.profileWorkshopLogoRemove.hidden = !source && !removing;
+  elements.profileWorkshopLogoRemove.textContent = removing ? "Desfazer remoção" : "Remover foto";
+  elements.profileWorkshopLogoStatus.textContent = removing ? "Salve seus dados para remover a foto da oficina." : "";
 }
 
 async function previewWorkshopLogo() {
   const input = elements.profileWorkshopLogo;
   const file = input.files[0];
   if (!file) {
-    showWorkshopLogoPreview(state.user?.organizationLogo);
+    showWorkshopLogoPreview();
     return;
   }
   try {
     const source = await fileToDataUrl(file);
     await loadImage(source);
-    if (input.files[0] === file) showWorkshopLogoPreview(source);
+    if (input.files[0] === file) {
+      state.profileWorkshopLogoRemoved = false;
+      showWorkshopLogoPreview(source);
+    }
   } catch {
     if (input.files[0] !== file) return;
     input.value = "";
-    showWorkshopLogoPreview(state.user?.organizationLogo);
+    showWorkshopLogoPreview();
     showToast("Não foi possível abrir a imagem da oficina.");
   }
+}
+
+function toggleWorkshopLogoRemoval() {
+  elements.profileWorkshopLogo.value = "";
+  state.profileWorkshopLogoRemoved = !state.profileWorkshopLogoRemoved && Boolean(state.user?.organizationLogo);
+  showWorkshopLogoPreview();
 }
 
 function showManualWorkshopLocation(show) {
@@ -3380,10 +3397,13 @@ async function submitProfile(event) {
   const button = event.currentTarget.querySelector('[type="submit"]');
   if (button.disabled) return;
   button.disabled = true;
+  elements.profileWorkshopLogo.disabled = true;
+  elements.profileWorkshopLogoRemove.disabled = true;
   try {
     const logoFile = elements.profileWorkshopLogo.files[0];
-    if (!elements.profileWorkshopLogoField.hidden && logoFile) {
-      profile.organizationLogo = await compressImage(logoFile);
+    if (!elements.profileWorkshopLogoField.hidden) {
+      if (logoFile) profile.organizationLogo = await compressImage(logoFile);
+      else if (state.profileWorkshopLogoRemoved) profile.organizationLogo = null;
     }
     const { user } = await api("/api/profile", {
       method: "PUT",
@@ -3400,6 +3420,8 @@ async function submitProfile(event) {
     showToast(error.message);
   } finally {
     button.disabled = false;
+    elements.profileWorkshopLogo.disabled = false;
+    elements.profileWorkshopLogoRemove.disabled = false;
   }
 }
 
@@ -4676,14 +4698,15 @@ garageVehicleLookupForm.addEventListener("submit", (event) => {
   lookupVehicleForForm(garageVehicleLookupForm);
 });
 const garageOilDialog = document.getElementById("garageOilDialog");
-const garageOilPlateForm = document.getElementById("garageOilPlateForm");
 const garageOilForm = document.getElementById("garageOilForm");
+const garageOilVehicleDetails = document.getElementById("garageOilVehicleDetails");
 const garageOilChassisForm = document.getElementById("garageOilChassisForm");
 const garageOilChassisField = document.getElementById("garageOilChassisField");
 const garageOilChassisHelp = document.getElementById("garageOilChassisHelp");
 const garageOilStatus = document.getElementById("garageOilStatus");
 const garageOilResult = document.getElementById("garageOilResult");
 const garageOilControls = garageOilDialog.querySelectorAll("form :is(input, button)");
+const garageOilVehicleFields = ["brand", "model", "year", "engine", "fuel"];
 let garageOilRequest = 0;
 let garageOilLookupPlate = "";
 let garageOilHasSavedChassis = false;
@@ -4691,7 +4714,7 @@ let garageOilChassisConfirmed = false;
 
 function fillGarageOilVehicle(vehicle) {
   const details = vehicle.technicalDetails || {};
-  garageOilLookupPlate = vehicle.plate || "";
+  garageOilLookupPlate = normalizePlate(vehicle.plate);
   const chassis = typeof details.chassi === "string" ? details.chassi.toUpperCase().replace(/[\s-]/g, "") : "";
   garageOilHasSavedChassis = /^[A-HJ-NPR-Z0-9]{17}$/.test(chassis);
   const fuel = details.combustivel?.descricao || details.combustivel;
@@ -4741,14 +4764,14 @@ function openGarageOil(vehicle) {
   }
   garageOilRequest += 1;
   garageOilForm.reset();
-  garageOilPlateForm.reset();
+  garageOilVehicleDetails.open = false;
   resetGarageOilChassis();
   clearGarageOilResult();
   garageOilStatus.textContent = "";
   garageOilStatus.classList.remove("is-error");
   for (const control of garageOilControls) control.disabled = false;
   if (vehicle) {
-    garageOilPlateForm.elements.plate.value = vehicle.plate;
+    garageOilForm.elements.plate.value = vehicle.plate;
     fillGarageOilVehicle(vehicle);
   }
   garageOilDialog.showModal();
@@ -4761,7 +4784,7 @@ async function runGarageOilRequest(status, action) {
   garageOilStatus.classList.remove("is-error");
   garageOilStatus.textContent = status;
   try {
-    const result = await action();
+    const result = await action(request);
     if (garageOilDialog.open && garageOilRequest === request) return result;
   } catch (error) {
     if (garageOilDialog.open && garageOilRequest === request) {
@@ -4783,26 +4806,18 @@ document.getElementById("garageOil").addEventListener("click", () => openGarageO
 document.getElementById("closeGarageOil").addEventListener("click", () => garageOilDialog.close());
 garageOilDialog.addEventListener("close", () => {
   garageOilRequest += 1;
-  garageOilPlateForm.reset();
   garageOilForm.reset();
   resetGarageOilChassis();
   clearGarageOilResult();
 });
-garageOilPlateForm.elements.plate.addEventListener("input", resetGarageOilChassis);
-garageOilPlateForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const plate = normalizePlate(garageOilPlateForm.elements.plate.value);
-  resetGarageOilChassis();
-  const result = await runGarageOilRequest("Buscando dados do veículo…",
-    () => api("/api/vehicles/lookup?plate=" + encodeURIComponent(plate)));
-  if (!result) return;
-  garageOilForm.reset();
-  if (result.found && !result.homolog) {
-    fillGarageOilVehicle(result.vehicle);
-    garageOilStatus.textContent = "Dados carregados. Confira antes de pesquisar o óleo.";
-  } else {
-    garageOilStatus.textContent = "Preencha os dados reais do veículo para pesquisar o óleo.";
+garageOilForm.elements.plate.addEventListener("input", (event) => {
+  if (normalizePlate(event.currentTarget.value) === garageOilLookupPlate) return;
+  if (garageOilLookupPlate) {
+    for (const name of garageOilVehicleFields) garageOilForm.elements[name].value = "";
   }
+  resetGarageOilChassis();
+  clearGarageOilResult();
+  garageOilStatus.textContent = "";
 });
 garageOilChassisForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -4818,15 +4833,44 @@ garageOilChassisForm.addEventListener("submit", async (event) => {
   garageOilChassisForm.reset();
   garageOilChassisForm.hidden = true;
   garageOilChassisConfirmed = true;
+  garageOilVehicleDetails.open = true;
   garageOilStatus.textContent = "Ficha do chassi carregada. Confira os dados e pesquise o óleo novamente.";
 });
 garageOilForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const vehicle = Object.fromEntries(new FormData(garageOilForm));
+  const plateField = garageOilForm.elements.plate;
+  const plate = normalizePlate(plateField.value);
+  if (plateField.value.trim() && !/^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(plate)) {
+    clearGarageOilResult();
+    garageOilStatus.classList.add("is-error");
+    garageOilStatus.textContent = "Informe uma placa no formato ABC-1234 ou ABC1D23.";
+    plateField.focus();
+    return;
+  }
+  const lookupPlate = plate && plate !== garageOilLookupPlate;
   garageOilChassisForm.hidden = true;
-  const result = await runGarageOilRequest("Pesquisando referências online…",
-    () => api("/api/vehicles/oil", { method: "POST", body: JSON.stringify(vehicle) }));
+  const result = await runGarageOilRequest(lookupPlate ? "Buscando dados do veículo…" : "Pesquisando o óleo do motor…",
+    async (request) => {
+      if (lookupPlate) {
+        const identification = await api("/api/vehicles/lookup?plate=" + encodeURIComponent(plate));
+        if (!garageOilDialog.open || garageOilRequest !== request) return;
+        if (!identification.found || identification.homolog) return { needsVehicleDetails: true, plateUnavailable: true };
+        fillGarageOilVehicle(identification.vehicle);
+      }
+      const vehicle = Object.fromEntries(garageOilVehicleFields.map((name) => [name, garageOilForm.elements[name].value.trim()]));
+      if (!vehicle.brand || !vehicle.model || !/^\d{4}$/.test(vehicle.year)) return { needsVehicleDetails: true };
+      garageOilStatus.textContent = "Pesquisando o óleo do motor…";
+      return api("/api/vehicles/oil", { method: "POST", body: JSON.stringify(vehicle) });
+    });
   if (!result) return;
+  if (result.needsVehicleDetails) {
+    garageOilVehicleDetails.open = true;
+    garageOilStatus.textContent = result.plateUnavailable
+      ? "Não encontrei dados reais para essa placa. Confira a placa ou limpe o campo para pesquisar pelos dados do veículo."
+      : "Informe a marca, o modelo e o ano-modelo para pesquisar o óleo.";
+    (result.plateUnavailable ? plateField : garageOilForm.querySelector("input:invalid"))?.focus();
+    return;
+  }
   const confirmation = {
     motor: ["Qual é o motor ou o código do motor?", "engine"],
     versao: ["Qual é a versão do veículo?", "model"],
@@ -4836,10 +4880,13 @@ garageOilForm.addEventListener("submit", async (event) => {
   }[result.needsConfirmation];
   if (confirmation) {
     garageOilStatus.textContent = confirmation[0];
+    garageOilVehicleDetails.open = true;
     if (!garageOilChassisConfirmed) showGarageOilChassis();
     garageOilForm.elements[confirmation[1]].focus();
     return;
   }
+  document.getElementById("garageOilResultTitle").textContent =
+    result.verifiedManual ? "Especificação do manual" : "Resposta da Minha Oficina AI";
   document.getElementById("garageOilAnswer").textContent = result.text;
   document.getElementById("garageOilSources").replaceChildren(...result.sources.map(({ uri, title }) => {
     const item = createElement("li");
@@ -4957,6 +5004,7 @@ elements.toolPhoto.addEventListener("change", async () => {
 elements.toolForm.addEventListener("submit", submitTool);
 elements.profileForm.addEventListener("submit", submitProfile);
 elements.profileWorkshopLogo.addEventListener("change", previewWorkshopLogo);
+elements.profileWorkshopLogoRemove.addEventListener("click", toggleWorkshopLogoRemoval);
 elements.changePasswordForm.addEventListener("submit", submitChangePassword);
 elements.downloadBackupButton.addEventListener("click", downloadBackup);
 elements.tvForm.addEventListener("submit", submitTvPanel);

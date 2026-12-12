@@ -121,6 +121,17 @@ test("pesquisa de óleo exige Premium e usa as fontes do Tavily para a análise 
   assert.equal((await identify({ plate: "TST1A23" })).status, 401);
   assert.equal((await identify({ plate: "TST1A23" }, free)).status, 403);
   assert.equal((await identify({ plate: "TST2B34" }, premium)).status, 400);
+  const onix = await lookup({ brand: "Chevrolet", model: "Onix", year: "2024", engine: "1.0 turbo" }, premium);
+  assert.equal(onix.status, 200);
+  const onixAnswer = await onix.json();
+  assert.equal(onixAnswer.verifiedManual, true);
+  assert.equal(onixAnswer.partial, false);
+  assert.match(onixAnswer.text, /SAE 5W-30.*dexos1.*3,75 L/s);
+  assert.match(onixAnswer.sources[0].uri, /^https:\/\/meu\.chevrolet\.com\.br\/.*#page=282$/);
+  const onixFromPlate = await lookup({
+    brand: "GM", model: "CHEV/ONIX PLUS 10TAT", year: "2024", engine: "999 cm³", fuel: "Flex",
+  }, premium);
+  assert.deepEqual(await onixFromPlate.json(), onixAnswer);
   assert.equal(calls.length, 0);
   assert.equal(searches.length, 0);
   assert.equal(chassisCalls.length, 0);

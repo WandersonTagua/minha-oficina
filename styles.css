@@ -760,6 +760,10 @@ input[type="file"]::file-selector-button:hover {
   background: white;
 }
 
+#profileWorkshopLogoRemove {
+  justify-self: start;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -3102,7 +3106,8 @@ input[type="file"]::file-selector-button:hover {
 :is(.garage-obd-dialog, .garage-oil-dialog) small, .garage-obd-status { color: var(--garage-muted); }
 .garage-oil-dialog .field input { text-transform: none; letter-spacing: normal; }
 #garageOilForm { margin-top: 12px; }
-#garageOilForm > p { margin: 0; }
+#garageOilVehicleDetails summary { color: var(--garage-muted); cursor: pointer; }
+#garageOilVehicleDetails .form-grid { margin-top: 10px; }
 #garageOilChassisForm:not([hidden]) { margin-top: 12px; }
 #garageOilChassisForm[hidden] { display: none; }
 #garageOilChassisField[hidden] { display: none; }

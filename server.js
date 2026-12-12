@@ -4042,7 +4042,7 @@ async function handleApi(request, response, pathname) {
         return;
       }
       const logo = sanitizeImageDataUrl(body.organizationLogo);
-      if (!logo) {
+      if (!logo && body.organizationLogo !== null) {
         sendJson(response, 400, { error: "Informe uma imagem válida em JPG, PNG ou WebP." });
         return;
       }
