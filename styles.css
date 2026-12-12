@@ -24,6 +24,12 @@
   --shadow: 0 18px 48px rgba(9, 28, 44, 0.11);
   --shadow-soft: 0 10px 26px rgba(9, 28, 44, 0.07);
   --radius: 18px;
+  --field-bg: var(--surface-strong);
+  --field-text: var(--slate-900);
+  --field-line: var(--slate-300);
+  --field-placeholder: var(--slate-600);
+  --field-focus: var(--blue-600);
+  --field-button-bg: var(--blue-100);
 }
 
 * {
@@ -84,6 +90,59 @@ textarea {
 button,
 select {
   cursor: pointer;
+}
+
+:is(input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="hidden"])), select, textarea) {
+  background: var(--field-bg);
+  color: var(--field-text);
+  border-color: var(--field-line);
+  caret-color: var(--field-text);
+}
+
+:is(input, textarea)::placeholder {
+  color: var(--field-placeholder);
+  opacity: 1;
+}
+
+:is(input, select, textarea):focus,
+.search-box:focus-within {
+  border-color: var(--field-focus);
+  outline: 2px solid var(--field-focus);
+  outline-offset: 1px;
+}
+
+input:is(:autofill, :-webkit-autofill) {
+  -webkit-text-fill-color: var(--field-text);
+  box-shadow: inset 0 0 0 100vmax var(--field-bg);
+}
+
+select :is(option, optgroup) {
+  background: var(--field-bg);
+  color: var(--field-text);
+}
+
+input[type="file"]::file-selector-button {
+  margin-inline-end: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--field-button-bg);
+  color: var(--field-text);
+  cursor: pointer;
+}
+
+input[type="file"]::file-selector-button:hover {
+  border-color: var(--field-focus);
+}
+
+:is(.auth-screen, .account-email-dialog) {
+  color-scheme: dark;
+  --field-bg: #111a2a;
+  --field-text: #f2f5fc;
+  --field-line: #3a4a66;
+  --field-placeholder: #9baac0;
+  --field-focus: #96bfff;
+  --field-button-bg: #1c2941;
 }
 
 .auth-screen {
@@ -1009,12 +1068,6 @@ select {
   min-width: 0;
 }
 
-.garage-ui .service-item-editor .field input:focus {
-  background: var(--garage-bg);
-  border-color: var(--garage-blue);
-  box-shadow: 0 0 0 2px var(--garage-blue);
-}
-
 .service-item-suggestions {
   max-height: min(240px, 40dvh);
   margin: 7px 0 0;
@@ -1153,10 +1206,9 @@ select {
   gap: 8px;
   align-items: center;
   padding: 0 12px;
-  border: 1px solid rgba(202, 213, 220, 0.86);
+  border: 1px solid var(--field-line);
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62);
+  background: var(--field-bg);
 }
 
 .search-box span {
@@ -1167,23 +1219,22 @@ select {
 .search-box input,
 .filters select {
   height: 38px;
-  border: 0;
-  outline: 0;
-  color: var(--slate-700);
-  background: transparent;
   font-size: 11px;
 }
 
 .search-box input {
   min-width: 0;
+  border: 0;
+  background: transparent;
 }
+
+.search-box input:focus { outline: 0; }
 
 .filters select {
   min-width: 160px;
   padding: 0 12px;
-  border: 1px solid rgba(202, 213, 220, 0.86);
+  border: 1px solid var(--field-line);
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.72);
 }
 
 .tools-grid {
@@ -1708,15 +1759,16 @@ select {
   gap: 4px 9px;
   align-content: center;
   padding: 11px 12px;
-  border: 1px solid rgba(202, 213, 220, 0.82);
+  border: 1px solid var(--field-line);
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.66);
+  background: var(--field-bg);
 }
 
 .checkbox-field input {
   width: 16px;
   height: 16px;
   margin: 1px 0 0;
+  accent-color: var(--field-focus);
 }
 
 .checkbox-field span,
@@ -2000,10 +2052,8 @@ select {
 .invite-link-box input {
   min-width: 0;
   padding: 11px 12px;
-  border: 1px solid rgba(202, 213, 220, 0.92);
+  border: 1px solid var(--field-line);
   border-radius: 9px;
-  color: var(--slate-700);
-  background: rgba(255, 255, 255, 0.76);
   font-size: 11px;
 }
 
@@ -2023,10 +2073,8 @@ select {
 .subscription-plan-select {
   min-height: 34px;
   padding: 7px 30px 7px 10px;
-  border: 1px solid rgba(202, 213, 220, 0.92);
+  border: 1px solid var(--field-line);
   border-radius: 9px;
-  color: var(--slate-700);
-  background: rgba(255, 255, 255, 0.82);
   font: inherit;
   font-size: 10px;
   font-weight: 700;
@@ -2178,6 +2226,45 @@ select {
   justify-self: start;
 }
 
+.service-photo-input-inline {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.service-photo-input-inline input[type="file"] {
+  display: block;
+  min-width: 0;
+  min-height: 48px;
+}
+
+.service-photo-camera {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--field-focus);
+  border-radius: 13px;
+  background: var(--field-button-bg);
+  color: var(--field-focus);
+}
+
+.service-photo-camera:hover { background: var(--field-bg); }
+.service-photo-camera:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: 2px;
+}
+
+.service-photo-camera svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .attendance-control-card {
   display: grid;
   gap: 10px;
@@ -2218,26 +2305,12 @@ select {
   font-weight: 700;
 }
 
-.field input,
-.field select,
-.field textarea {
+.field :is(input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="hidden"])), select, textarea) {
   width: 100%;
   padding: 11px 12px;
-  border: 1px solid rgba(202, 213, 220, 0.92);
+  border: 1px solid var(--field-line);
   border-radius: 9px;
-  outline: 0;
-  color: var(--slate-900);
-  background: rgba(255, 255, 255, 0.78);
   font-size: 11px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
-}
-
-.field input:focus,
-.field select:focus,
-.field textarea:focus {
-  border-color: var(--blue-600);
-  box-shadow: 0 0 0 3px rgba(23, 105, 170, 0.1);
-  background: var(--surface-strong);
 }
 
 .field textarea {
@@ -2866,6 +2939,12 @@ select {
   --garage-muted: #a6b2c6;
   --garage-blue: #74abff;
   --garage-gold: #ffc455;
+  --field-bg: var(--garage-bg);
+  --field-text: var(--garage-text);
+  --field-line: var(--garage-line);
+  --field-placeholder: var(--garage-muted);
+  --field-focus: var(--garage-blue);
+  --field-button-bg: var(--garage-panel);
   --slate-900: var(--garage-text);
   --slate-700: var(--garage-muted);
   --slate-600: var(--garage-muted);
@@ -2902,12 +2981,7 @@ select {
 }
 .garage-ui :is(.card, .terms-box) { border-radius: 22px; }
 .garage-ui .card::before { display: none; }
-.garage-ui .field { color: var(--garage-muted); }
-.garage-ui :is(input, select, textarea) {
-  background: var(--garage-bg);
-  border-color: var(--garage-line);
-  color: var(--garage-text);
-}
+:is(.garage-ui, .workshop-ui) .field { color: var(--garage-muted); }
 .garage-ui .button-primary { background: linear-gradient(110deg, #347eef, #2357d7); color: #fff; }
 .garage-ui .topbar {
   position: sticky;
@@ -3028,14 +3102,10 @@ select {
   max-height: min(88dvh, calc(100% - 32px));
 }
 :is(.garage-obd-dialog, .garage-oil-dialog) .field input {
-  background: var(--garage-bg);
-  color: var(--garage-text);
-  border-color: var(--garage-line);
   text-transform: uppercase;
   letter-spacing: .06em;
 }
-:is(.garage-obd-dialog, .garage-oil-dialog) .field input:focus { border-color: var(--garage-blue); box-shadow: 0 0 0 2px var(--garage-blue); }
-:is(.garage-obd-dialog, .garage-oil-dialog) .field input::placeholder { color: var(--garage-muted); text-transform: none; }
+:is(.garage-obd-dialog, .garage-oil-dialog) .field input::placeholder { text-transform: none; }
 :is(.garage-obd-dialog, .garage-oil-dialog) small, .garage-obd-status { color: var(--garage-muted); }
 .garage-oil-dialog .field input { text-transform: none; letter-spacing: normal; }
 #garageOilForm { margin-top: 12px; }
@@ -3067,15 +3137,7 @@ select {
   overflow-y: auto;
 }
 .garage-ui .service-history-editor .field :is(input, textarea) {
-  background: var(--garage-bg);
-  color: var(--garage-text);
-  border-color: var(--garage-line);
-  box-shadow: none;
   font-size: 16px;
-}
-.garage-ui .service-history-editor .field :is(input, textarea):focus {
-  border-color: var(--garage-blue);
-  box-shadow: 0 0 0 2px var(--garage-blue);
 }
 .garage-ui .service-history-editor .service-submit-status.is-error { color: #ffacb0; }
 .garage-ui.garage-day .service-history-editor .service-submit-status.is-error { color: var(--danger); }
@@ -3085,23 +3147,7 @@ select {
 .garage-hero #autonomousServiceForm { margin-top: 12px; }
 .garage-hero #autonomousServiceForm .service-card { color: var(--garage-text); }
 .garage-ui :is(#autonomousServiceForm, #garageVehicleLookupForm) .field input {
-  color: var(--garage-text);
-  background: var(--garage-bg);
-  border-color: var(--garage-line);
-  box-shadow: none;
   font-size: 16px;
-}
-.garage-ui :is(#autonomousServiceForm, #garageVehicleLookupForm) .field input:focus {
-  border-color: var(--garage-blue);
-  box-shadow: 0 0 0 2px var(--garage-blue);
-}
-.garage-ui :is(#autonomousServiceForm, #garageVehicleLookupForm) .field input::placeholder {
-  color: var(--garage-muted);
-  opacity: 1;
-}
-.garage-ui :is(#autonomousServiceForm, #garageVehicleLookupForm) .field input:is(:autofill, :-webkit-autofill) {
-  -webkit-text-fill-color: var(--garage-text);
-  box-shadow: 0 0 0 100px var(--garage-bg) inset;
 }
 
 .garage-running-card {
@@ -3132,7 +3178,72 @@ select {
 .garage-running-details > summary > span::before { content: "▸"; margin-right: 5px; }
 .garage-running-details[open] > summary > span::before { content: "▾"; }
 .garage-ui .garage-running-card .service-item { margin-top: 8px; border-color: var(--garage-line); background: var(--garage-panel); color: var(--garage-text); }
-.garage-ui .garage-running-card .field :is(input, textarea):focus { background: var(--garage-bg); border-color: var(--garage-blue); }
+.garage-order-details .service-item-top {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.garage-order-details .service-item-top > div {
+  flex: 1 1 130px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.garage-order-photos,
+.garage-order-photo-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+
+.garage-order-photos { margin-top: 14px; }
+.garage-order-photos > :only-child { grid-column: 1 / -1; }
+.garage-order-photos .service-photo-toggle { min-width: 0; margin: 0; }
+.garage-order-photos .service-photo { object-fit: contain; }
+
+.garage-order-details .service-update-form { border-color: var(--garage-line); }
+.garage-order-details .field textarea { font-size: 16px; }
+
+.garage-order-attachment { display: grid; gap: 8px; }
+.garage-order-attachment-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 13px;
+}
+.garage-order-attachment-heading small,
+.garage-order-photo-name { color: var(--garage-muted); }
+.garage-order-photo-name { overflow-wrap: anywhere; }
+
+.garage-order-details :is(.service-photo-thumb, .garage-order-photo-actions .button, .garage-order-save, .garage-order-share) {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border-radius: 11px;
+  white-space: normal;
+}
+.garage-order-details .garage-order-photos .service-photo-thumb,
+.garage-order-details .garage-order-photo-actions .button {
+  background: var(--garage-bg);
+  border: 1px solid var(--garage-line);
+  color: var(--garage-text);
+  font-size: 12px;
+}
+.garage-order-details .garage-order-photo-actions .button { border-style: dashed; }
+.garage-ui .garage-order-details .garage-order-save {
+  background: #ffb42e;
+  color: #211703;
+}
+.garage-order-share-panel { display: grid; gap: 8px; margin-top: 8px; }
+.garage-ui .garage-order-details .garage-order-share {
+  border-color: #278569;
+  color: #61dfbc;
+  background: transparent;
+}
+.garage-day .garage-order-details .garage-order-share { color: #09684f; }
 
 .workshop-ui {
   --paper: var(--garage-bg);
@@ -3184,15 +3295,6 @@ select {
   overflow-wrap: anywhere;
 }
 .workshop-ui .service-item p.service-finish-warning { color: var(--danger); }
-.workshop-ui .field { color: var(--garage-muted); }
-.workshop-ui .field :is(input, select, textarea) {
-  background: var(--garage-bg);
-  border-color: var(--garage-line);
-  color: var(--garage-text);
-  box-shadow: none;
-}
-.workshop-ui .field :is(input, select, textarea):focus { border-color: var(--garage-blue); box-shadow: 0 0 0 2px var(--garage-blue); }
-.workshop-ui .field :is(input, textarea)::placeholder { color: var(--garage-muted); opacity: 1; }
 .workshop-ui .button-primary { background: linear-gradient(110deg, #347eef, #2357d7); color: #fff; }
 .workshop-ui :is(.button-secondary, .mobile-menu) { background: var(--garage-panel); border-color: var(--garage-line); color: var(--garage-blue); }
 .workshop-ui .topbar-actions .garage-icon-button { flex-shrink: 0; }
@@ -3374,22 +3476,16 @@ select {
 .auth-screen .auth-form .form-error:empty { display: none; }
 .auth-screen .auth-form .eyebrow,
 .auth-screen .auth-form a { color: #96bfff; }
-.auth-screen .auth-form :is(input:not([type="checkbox"]), textarea, select) {
+.auth-screen .auth-form :is(input:where(:not([type="checkbox"], [type="hidden"])), textarea, select) {
   min-height: 45px;
-  border: 1px solid #3a4a66;
   border-radius: 12px;
-  color: #f2f5fc;
-  background: #111a2a;
   font-size: 16px;
 }
-.auth-screen .auth-form ::placeholder { color: #9baac0; opacity: 1; }
 .auth-screen .auth-form .checkbox-field {
   min-height: 48px;
   align-items: start;
   gap: 4px 10px;
-  border: 1px solid #3a4a66;
   border-radius: 12px;
-  background: #111a2a;
   cursor: pointer;
 }
 .auth-screen .auth-form .checkbox-field input {
@@ -3428,7 +3524,7 @@ select {
 .account-email-dialog header button { border: 0; background: transparent; color: inherit; font-size: 26px; }
 .account-email-dialog form { display: grid; gap: 12px; margin-top: 14px; }
 .account-email-dialog .field { color: #d5e1f4; }
-.account-email-dialog .field input { background: #111a2a; color: #f2f5fc; border: 1px solid #3a4a66; font-size: 16px; }
+.account-email-dialog .field input { font-size: 16px; }
 .account-email-dialog p { margin: 0; color: #b1bdd2; }
 .account-email-dialog p:empty { display: none; }
 .account-email-dialog .button-primary { background: #2866df; color: #fff; }
@@ -3536,12 +3632,11 @@ select {
   stroke-width: 1.8;
 }
 .garage-ui .garage-history-search input {
+  --field-bg: var(--garage-panel);
   width: 100%;
   min-height: 44px;
   padding-left: 37px;
-  border: 1px solid var(--garage-line);
   border-radius: 16px;
-  background: var(--garage-panel);
 }
 .garage-ui :is(#serviceHistorySection .service-inbox-card, .garage-sales) {
   padding: 0;

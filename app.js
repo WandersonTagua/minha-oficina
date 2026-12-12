@@ -2286,8 +2286,9 @@ function createServiceRecordsPager(list, input, render, requiresPlate = false) {
   return { load, reset };
 }
 
-function addAndroidWebCamera(form) {
-  if (!/android/i.test(navigator.userAgent) || /\bwv\b/i.test(navigator.userAgent) || androidPushBridge) return;
+function addAndroidWebCamera(form, { iconOnly = false } = {}) {
+  if (!/android/i.test(navigator.userAgent)) return;
+  if (!iconOnly && (/\bwv\b/i.test(navigator.userAgent) || androidPushBridge)) return;
   const labels = {
     platePhoto: "Tirar foto da placa",
     dashboardPhoto: "Tirar foto do painel",
@@ -2297,26 +2298,40 @@ function addAndroidWebCamera(form) {
     const field = picker.closest(".field");
     const label = labels[picker.name];
     if (!field || !label) continue;
-    const camera = document.createElement("input");
-    camera.type = "file";
-    camera.accept = picker.accept;
-    camera.setAttribute("capture", "environment");
-    camera.hidden = true;
-    const button = createElement("button", "button button-secondary", label);
-    button.type = "button";
-    button.addEventListener("click", () => {
-      camera.value = "";
-      camera.click();
-    });
-    camera.addEventListener("change", () => {
-      if (!camera.files.length) return;
-      picker.files = camera.files;
-      picker.dispatchEvent(new Event("change", { bubbles: true }));
-    });
     const options = createElement("div", "service-photo-input");
+    const button = createElement("button", "button button-secondary", label);
+    if (iconOnly) {
+      options.classList.add("service-photo-input-inline");
+      button.className = "service-photo-camera";
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/>
+        <circle cx="12" cy="13" r="3"/>
+      </svg>`;
+    }
     field.replaceWith(options);
-    options.append(field, button, camera);
+    options.append(field, button, createServiceCamera(picker, button));
   }
+}
+
+function createServiceCamera(picker, button) {
+  const camera = document.createElement("input");
+  camera.type = "file";
+  camera.accept = picker.accept;
+  camera.setAttribute("capture", "environment");
+  camera.hidden = true;
+  button.type = "button";
+  button.addEventListener("click", () => {
+    camera.value = "";
+    camera.click();
+  });
+  camera.addEventListener("change", () => {
+    if (!camera.files.length) return;
+    picker.files = camera.files;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  return camera;
 }
 
 function createPendingServiceCard(service) {
@@ -2380,7 +2395,7 @@ function createPendingServiceCard(service) {
     </div>
     <p class="service-submit-status" data-service-submit-status role="status" hidden></p>
   `;
-  addAndroidWebCamera(form);
+  addAndroidWebCamera(form, { iconOnly: !service });
   const submitStatus = form.querySelector("[data-service-submit-status]");
   form.addEventListener("invalid", (event) => {
     const label = event.target.closest(".field")?.querySelector("span");
@@ -2428,20 +2443,26 @@ function createRunningServiceCard(service) {
     card.append(createResumeServiceActions(service));
     return card;
   }
+  if (state.user?.role === "autonomous") {
+    card.classList.add("garage-order-details");
+    const photos = createElement("div", "garage-order-photos");
+    if (service.dashboardPhoto) photos.append(createServicePhotoToggle(service.dashboardPhoto, "Foto do painel"));
+    if (service.platePhoto) photos.append(createServicePhotoToggle(service.platePhoto, "Foto da placa"));
+    if (photos.childElementCount) card.append(photos);
+    appendServiceUpdates(card, service);
+    card.append(createServiceUpdateForm(service, true));
+    const button = createElement("button", "button button-secondary garage-order-share", "Compartilhar no WhatsApp");
+    const share = createWhatsAppShare(service, button);
+    const sharePanel = createElement("div", "garage-order-share-panel");
+    sharePanel.append(share.button, share.fallback);
+    card.append(sharePanel);
+    return createCompactRunningService(service, card, createAutonomousFinishForm(service));
+  }
   if (service.dashboardPhoto) {
     card.append(createServicePhotoToggle(service.dashboardPhoto, `Ver foto do painel ${service.plate || ""}`.trim()));
   }
   appendServiceUpdates(card, service);
   card.append(createServiceUpdateForm(service));
-  const autonomous = state.user?.role === "autonomous";
-  if (autonomous) {
-    if (service.platePhoto) card.append(createServicePhotoToggle(service.platePhoto, "Ver foto da placa"));
-    const share = createWhatsAppShare(service);
-    const sharePanel = document.createElement("div");
-    sharePanel.append(share.button, share.fallback);
-    card.append(sharePanel);
-    return createCompactRunningService(service, card, createAutonomousFinishForm(service));
-  }
   const finishForm = createElement("form", "service-response-form");
   finishForm.innerHTML = `
     <label class="field"><span>Valor cobrado (R$, opcional)</span>
@@ -2690,7 +2711,7 @@ function appendServiceUpdates(card, service) {
   card.append(list);
 }
 
-function createServiceUpdateForm(service) {
+function createServiceUpdateForm(service, compact = false) {
   const form = createElement("form", "service-update-form");
   form.dataset.serviceId = service.id;
   form.innerHTML = `
@@ -2706,7 +2727,43 @@ function createServiceUpdateForm(service) {
       <button class="button button-secondary" type="submit">Salvar observação/foto</button>
     </div>
   `;
-  addAndroidWebCamera(form);
+  if (compact) {
+    const picker = form.elements.photo;
+    const attachment = createElement("div", "garage-order-attachment");
+    attachment.innerHTML = `
+      <div class="garage-order-attachment-heading">
+        <strong>Adicionar foto do serviço</strong>
+        <small aria-live="polite" data-photo-count></small>
+      </div>
+      <div class="garage-order-photo-actions">
+        <button class="button button-secondary" type="button" data-photo-camera>Tirar foto</button>
+        <button class="button button-secondary" type="button" data-photo-picker>Anexar</button>
+      </div>
+      <small class="garage-order-photo-name" data-photo-name hidden></small>
+    `;
+    picker.closest(".field").replaceWith(attachment);
+    picker.hidden = true;
+    const camera = createServiceCamera(picker, attachment.querySelector("[data-photo-camera]"));
+    attachment.append(picker, camera);
+    attachment.querySelector("[data-photo-picker]").addEventListener("click", () => picker.click());
+    const count = attachment.querySelector("[data-photo-count]");
+    const name = attachment.querySelector("[data-photo-name]");
+    const savedCount = (service.mechanicUpdates || []).filter((update) => update.photo).length;
+    const renderSelection = () => {
+      const file = picker.files[0];
+      count.textContent = savedCount === 1 ? "1 foto anexada" : `${savedCount} fotos anexadas`;
+      name.hidden = !file;
+      name.textContent = file ? `Foto selecionada: ${file.name}` : "";
+    };
+    picker.addEventListener("change", renderSelection);
+    renderSelection();
+    const submit = form.querySelector('button[type="submit"]');
+    submit.classList.replace("button-secondary", "button-primary");
+    submit.classList.add("garage-order-save");
+    submit.textContent = "Salvar observação e foto";
+  } else {
+    addAndroidWebCamera(form);
+  }
   form.addEventListener("submit", (event) => submitServiceUpdate(event, service.id));
   return form;
 }

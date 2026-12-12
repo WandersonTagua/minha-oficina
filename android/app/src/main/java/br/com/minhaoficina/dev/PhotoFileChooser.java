@@ -42,6 +42,10 @@ final class PhotoFileChooser {
             openPicker(params);
             return;
         }
+        if (params.isCaptureEnabled()) {
+            openCamera(camera, params);
+            return;
+        }
         sourceDialog = new AlertDialog.Builder(activity)
             .setTitle("Adicionar foto")
             .setItems(new String[]{"Tirar foto", "Escolher da galeria"}, (dialog, choice) -> {
