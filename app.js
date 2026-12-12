@@ -2286,30 +2286,24 @@ function createServiceRecordsPager(list, input, render, requiresPlate = false) {
   return { load, reset };
 }
 
-function addAndroidWebCamera(form, { iconOnly = false } = {}) {
+function addAndroidWebCamera(form) {
   if (!/android/i.test(navigator.userAgent)) return;
-  if (!iconOnly && (/\bwv\b/i.test(navigator.userAgent) || androidPushBridge)) return;
   const labels = {
     platePhoto: "Tirar foto da placa",
     dashboardPhoto: "Tirar foto do painel",
-    photo: "Tirar foto",
   };
   for (const picker of form.querySelectorAll('input[type="file"]')) {
     const field = picker.closest(".field");
     const label = labels[picker.name];
     if (!field || !label) continue;
-    const options = createElement("div", "service-photo-input");
-    const button = createElement("button", "button button-secondary", label);
-    if (iconOnly) {
-      options.classList.add("service-photo-input-inline");
-      button.className = "service-photo-camera";
-      button.setAttribute("aria-label", label);
-      button.title = label;
-      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/>
-        <circle cx="12" cy="13" r="3"/>
-      </svg>`;
-    }
+    const options = createElement("div", "service-photo-input-inline");
+    const button = createElement("button", "service-photo-camera");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/>
+      <circle cx="12" cy="13" r="3"/>
+    </svg>`;
     field.replaceWith(options);
     options.append(field, button, createServiceCamera(picker, button));
   }
@@ -2395,7 +2389,7 @@ function createPendingServiceCard(service) {
     </div>
     <p class="service-submit-status" data-service-submit-status role="status" hidden></p>
   `;
-  addAndroidWebCamera(form, { iconOnly: !service });
+  addAndroidWebCamera(form);
   const submitStatus = form.querySelector("[data-service-submit-status]");
   form.addEventListener("invalid", (event) => {
     const label = event.target.closest(".field")?.querySelector("span");
@@ -2443,14 +2437,15 @@ function createRunningServiceCard(service) {
     card.append(createResumeServiceActions(service));
     return card;
   }
-  if (state.user?.role === "autonomous") {
-    card.classList.add("garage-order-details");
-    const photos = createElement("div", "garage-order-photos");
-    if (service.dashboardPhoto) photos.append(createServicePhotoToggle(service.dashboardPhoto, "Foto do painel"));
-    if (service.platePhoto) photos.append(createServicePhotoToggle(service.platePhoto, "Foto da placa"));
-    if (photos.childElementCount) card.append(photos);
-    appendServiceUpdates(card, service);
-    card.append(createServiceUpdateForm(service, true));
+  const autonomous = state.user?.role === "autonomous";
+  card.classList.add("garage-order-details");
+  const photos = createElement("div", "garage-order-photos");
+  if (service.dashboardPhoto) photos.append(createServicePhotoToggle(service.dashboardPhoto, "Foto do painel"));
+  if (autonomous && service.platePhoto) photos.append(createServicePhotoToggle(service.platePhoto, "Foto da placa"));
+  if (photos.childElementCount) card.append(photos);
+  appendServiceUpdates(card, service);
+  card.append(createServiceUpdateForm(service));
+  if (autonomous) {
     const button = createElement("button", "button button-secondary garage-order-share", "Compartilhar no WhatsApp");
     const share = createWhatsAppShare(service, button);
     const sharePanel = createElement("div", "garage-order-share-panel");
@@ -2458,11 +2453,6 @@ function createRunningServiceCard(service) {
     card.append(sharePanel);
     return createCompactRunningService(service, card, createAutonomousFinishForm(service));
   }
-  if (service.dashboardPhoto) {
-    card.append(createServicePhotoToggle(service.dashboardPhoto, `Ver foto do painel ${service.plate || ""}`.trim()));
-  }
-  appendServiceUpdates(card, service);
-  card.append(createServiceUpdateForm(service));
   const finishForm = createElement("form", "service-response-form");
   finishForm.innerHTML = `
     <label class="field"><span>Valor cobrado (R$, opcional)</span>
@@ -2711,7 +2701,7 @@ function appendServiceUpdates(card, service) {
   card.append(list);
 }
 
-function createServiceUpdateForm(service, compact = false) {
+function createServiceUpdateForm(service) {
   const form = createElement("form", "service-update-form");
   form.dataset.serviceId = service.id;
   form.innerHTML = `
@@ -2719,18 +2709,7 @@ function createServiceUpdateForm(service, compact = false) {
       <span>Observações do serviço</span>
       <textarea name="observation" rows="3" placeholder="Ex.: Cliente autorizou troca, peça aguardando, teste realizado..."></textarea>
     </label>
-    <label class="field">
-      <span>Adicionar foto</span>
-      <input name="photo" type="file" accept="image/*" />
-    </label>
-    <div class="service-actions">
-      <button class="button button-secondary" type="submit">Salvar observação/foto</button>
-    </div>
-  `;
-  if (compact) {
-    const picker = form.elements.photo;
-    const attachment = createElement("div", "garage-order-attachment");
-    attachment.innerHTML = `
+    <div class="garage-order-attachment">
       <div class="garage-order-attachment-heading">
         <strong>Adicionar foto do serviço</strong>
         <small aria-live="polite" data-photo-count></small>
@@ -2740,30 +2719,23 @@ function createServiceUpdateForm(service, compact = false) {
         <button class="button button-secondary" type="button" data-photo-picker>Anexar</button>
       </div>
       <small class="garage-order-photo-name" data-photo-name hidden></small>
-    `;
-    picker.closest(".field").replaceWith(attachment);
-    picker.hidden = true;
-    const camera = createServiceCamera(picker, attachment.querySelector("[data-photo-camera]"));
-    attachment.append(picker, camera);
-    attachment.querySelector("[data-photo-picker]").addEventListener("click", () => picker.click());
-    const count = attachment.querySelector("[data-photo-count]");
-    const name = attachment.querySelector("[data-photo-name]");
-    const savedCount = (service.mechanicUpdates || []).filter((update) => update.photo).length;
-    const renderSelection = () => {
-      const file = picker.files[0];
-      count.textContent = savedCount === 1 ? "1 foto anexada" : `${savedCount} fotos anexadas`;
-      name.hidden = !file;
-      name.textContent = file ? `Foto selecionada: ${file.name}` : "";
-    };
-    picker.addEventListener("change", renderSelection);
-    renderSelection();
-    const submit = form.querySelector('button[type="submit"]');
-    submit.classList.replace("button-secondary", "button-primary");
-    submit.classList.add("garage-order-save");
-    submit.textContent = "Salvar observação e foto";
-  } else {
-    addAndroidWebCamera(form);
-  }
+      <input name="photo" type="file" accept="image/*" hidden />
+    </div>
+    <div class="service-actions">
+      <button class="button button-primary garage-order-save" type="submit">Salvar observação e foto</button>
+    </div>
+  `;
+  const picker = form.elements.photo;
+  picker.after(createServiceCamera(picker, form.querySelector("[data-photo-camera]")));
+  form.querySelector("[data-photo-picker]").addEventListener("click", () => picker.click());
+  const name = form.querySelector("[data-photo-name]");
+  const savedCount = (service.mechanicUpdates || []).filter((update) => update.photo).length;
+  form.querySelector("[data-photo-count]").textContent = savedCount === 1 ? "1 foto anexada" : `${savedCount} fotos anexadas`;
+  picker.addEventListener("change", () => {
+    const file = picker.files[0];
+    name.hidden = !file;
+    name.textContent = file ? `Foto selecionada: ${file.name}` : "";
+  });
   form.addEventListener("submit", (event) => submitServiceUpdate(event, service.id));
   return form;
 }
@@ -3080,7 +3052,7 @@ function renderHistoryRecords(history, query) {
 
 function setGarageSalesFilter(open) {
   document.getElementById("garageSalesFilter").setAttribute("aria-expanded", String(open));
-  document.getElementById("autonomousSalesForm").hidden = state.user?.role === "autonomous" && !open;
+  document.getElementById("autonomousSalesForm").hidden = !open;
 }
 
 const salesCalendar = new Intl.DateTimeFormat("pt-BR", {
@@ -3119,7 +3091,6 @@ async function searchAutonomousSales(event) {
   const button = form.querySelector("button");
   const from = form.elements.from.value;
   const to = form.elements.to.value;
-  const autonomous = user?.role === "autonomous";
   salesSearch?.abort();
   salesSearch = null;
   if (from > to) {
@@ -3130,75 +3101,53 @@ async function searchAutonomousSales(event) {
   const search = new AbortController();
   salesSearch = search;
   results.replaceChildren(createElement("p", "service-meta", "Buscando serviços finalizados…"));
-  if (autonomous) {
-    const [year, month] = from.split("-");
-    const monthEnd = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
-    const currentMonth = currentSalesPeriod();
-    const isMonth = from.endsWith("-01") && (to === `${year}-${month}-${monthEnd}`
-      || (from === currentMonth.from && to === currentMonth.to));
-    document.getElementById("garageSalesRevenueLabel").textContent = isMonth ? "Faturamento do mês" : "Faturamento no período";
-    document.getElementById("garageSalesPeriod").textContent =
-      from === to ? formatCalendarDate(from) : `${formatCalendarDate(from)} a ${formatCalendarDate(to)}`;
-    document.getElementById("garageSalesRevenue").textContent = "—";
-    document.getElementById("garageSalesTicket").textContent = "—";
-    document.getElementById("garageSalesCount").textContent = "";
-  }
+  const [year, month] = from.split("-");
+  const monthEnd = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
+  const currentMonth = currentSalesPeriod();
+  const isMonth = from.endsWith("-01") && (to === `${year}-${month}-${monthEnd}`
+    || (from === currentMonth.from && to === currentMonth.to));
+  document.getElementById("garageSalesRevenueLabel").textContent = isMonth ? "Faturamento do mês" : "Faturamento no período";
+  document.getElementById("garageSalesPeriod").textContent =
+    from === to ? formatCalendarDate(from) : `${formatCalendarDate(from)} a ${formatCalendarDate(to)}`;
+  document.getElementById("garageSalesRevenue").textContent = "—";
+  document.getElementById("garageSalesTicket").textContent = "—";
+  document.getElementById("garageSalesCount").textContent = "";
   button.disabled = true;
   try {
     const params = new URLSearchParams({ from, to });
     const report = await api(`/api/services/sales?${params}`, { signal: search.signal, cache: "no-store" });
     if (state.user !== user || salesSearch !== search) return;
-    if (autonomous) {
-      const count = report.services.length;
-      const pricedCount = count - report.withoutAmount;
-      document.getElementById("garageSalesRevenue").textContent = formatCurrency(report.totalCents / 100);
-      document.getElementById("garageSalesTicket").textContent =
-        pricedCount ? formatCurrency(Math.round(report.totalCents / pricedCount) / 100) : "—";
-      document.getElementById("garageSalesCount").textContent =
-        `${count} ${count === 1 ? "ordem concluída" : "ordens concluídas"}`;
-      const list = createElement("section", "garage-sales-list");
-      list.append(createElement("h3", "", "Últimos serviços faturados"));
-      if (!count) list.append(createElement("p", "service-meta", "Nenhum serviço finalizado no período."));
-      if (report.withoutAmount) list.append(createElement("p", "service-meta", `${report.withoutAmount} sem valor informado.`));
-      for (const service of report.services) {
-        const item = createElement("article", "garage-sales-row");
-        const vehicle = service.vehicle;
-        const model = [vehicle?.brand, vehicle?.model].filter(Boolean).join(" ");
-        const main = createElement("div", "garage-record-main");
-        main.append(
-          createElement("strong", "", [model || service.title, service.plate && `(${service.plate})`].filter(Boolean).join(" ")),
-          createElement("small", "service-meta", [model && service.title, formatDateTime(service.finishedAt)].filter(Boolean).join(" · ")),
-        );
-        item.append(main, createElement("strong", "garage-record-amount",
-          service.chargedAmountCents === null ? "Valor não informado" : formatCurrency(service.chargedAmountCents / 100)));
-        if (service.serviceItems?.length) item.append(createServiceItemsList(service.serviceItems));
-        list.append(item);
-      }
-      results.replaceChildren(list);
-      if (event.submitter && form.elements.from.value === from && form.elements.to.value === to) {
-        if (form.contains(document.activeElement)) {
-          document.getElementById("garageSalesFilter").focus({ preventScroll: true });
-        }
-        setGarageSalesFilter(false);
-      }
-      return;
-    }
-    results.replaceChildren(
-      createElement("strong", "", `Total cobrado: ${formatCurrency(report.totalCents / 100)}`),
-      createElement("p", "service-meta", `${report.services.length} serviço(s) finalizado(s)`),
-    );
-    if (report.withoutAmount) {
-      results.append(createElement("p", "service-meta", `${report.withoutAmount} serviço(s) sem valor informado`));
-    }
+    const count = report.services.length;
+    const pricedCount = count - report.withoutAmount;
+    document.getElementById("garageSalesRevenue").textContent = formatCurrency(report.totalCents / 100);
+    document.getElementById("garageSalesTicket").textContent =
+      pricedCount ? formatCurrency(Math.round(report.totalCents / pricedCount) / 100) : "—";
+    document.getElementById("garageSalesCount").textContent =
+      `${count} ${count === 1 ? "ordem concluída" : "ordens concluídas"}`;
+    const list = createElement("section", "garage-sales-list");
+    list.append(createElement("h3", "", "Últimos serviços faturados"));
+    if (!count) list.append(createElement("p", "service-meta", "Nenhum serviço finalizado no período."));
+    if (report.withoutAmount) list.append(createElement("p", "service-meta", `${report.withoutAmount} sem valor informado.`));
     for (const service of report.services) {
-      const item = createElement("article", "service-item");
-      const amount = service.chargedAmountCents === null ? "Valor não informado" : formatCurrency(service.chargedAmountCents / 100);
-      item.append(
-        createElement("strong", "", service.title),
-        createElement("small", "service-meta", `${service.plate} · ${formatCalendarDate(service.finishedOn)} · ${amount}`),
+      const item = createElement("article", "garage-sales-row");
+      const vehicle = service.vehicle;
+      const model = [vehicle?.brand, vehicle?.model].filter(Boolean).join(" ");
+      const main = createElement("div", "garage-record-main");
+      main.append(
+        createElement("strong", "", [model || service.title, service.plate && `(${service.plate})`].filter(Boolean).join(" ")),
+        createElement("small", "service-meta", [model && service.title, formatDateTime(service.finishedAt)].filter(Boolean).join(" · ")),
       );
+      item.append(main, createElement("strong", "garage-record-amount",
+        service.chargedAmountCents === null ? "Valor não informado" : formatCurrency(service.chargedAmountCents / 100)));
       if (service.serviceItems?.length) item.append(createServiceItemsList(service.serviceItems));
-      results.append(item);
+      list.append(item);
+    }
+    results.replaceChildren(list);
+    if (event.submitter && form.elements.from.value === from && form.elements.to.value === to) {
+      if (form.contains(document.activeElement)) {
+        document.getElementById("garageSalesFilter").focus({ preventScroll: true });
+      }
+      setGarageSalesFilter(false);
     }
   } catch (error) {
     if (state.user === user && salesSearch === search) results.replaceChildren(createElement("p", "form-error", error.message));
