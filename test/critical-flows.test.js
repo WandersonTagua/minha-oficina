@@ -726,7 +726,9 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(finished.body.history[0].timeLog.returnedToQueueAt, undefined);
     assert.deepEqual((await request(baseUrl, "/api/services", { cookie: second.cookie })).body.history, []);
     const vehiclePath = "/api/vehicles/lookup?plate=ABC1D23";
-    assert.equal((await request(baseUrl, vehiclePath, { cookie: first.cookie })).body.vehicle.brand, "Veículo Autônomo");
+    const startVehiclePath = vehiclePath + "&purpose=start-service";
+    assert.equal((await request(baseUrl, vehiclePath, { cookie: first.cookie })).response.status, 403);
+    assert.equal((await request(baseUrl, startVehiclePath, { cookie: first.cookie })).body.vehicle.brand, "Veículo Autônomo");
     assert.equal((await request(baseUrl, vehiclePath, { cookie: managerCookie })).body.vehicle.brand, "Fiat");
 
     const store = JSON.parse(fs.readFileSync(process.env.DATA_FILE, "utf8"));
@@ -800,7 +802,7 @@ test("fluxos críticos da oficina", async (context) => {
     const afterOrderRemoval = await request(baseUrl, "/api/services", { cookie: first.cookie });
     assert.deepEqual(afterOrderRemoval.body.history.map(({ id }) => id).sort(), ["fora-do-dia", "sem-valor", "zero"]);
     assert.equal((await report("2026-09-10", "2026-09-10")).body.totalCents, 0);
-    assert.equal((await request(baseUrl, vehiclePath, { cookie: first.cookie })).body.vehicle.brand, "Veículo Autônomo");
+    assert.equal((await request(baseUrl, startVehiclePath, { cookie: first.cookie })).body.vehicle.brand, "Veículo Autônomo");
 
     const removeAccount = (id, confirmation, cookie = ownerCookie) => request(baseUrl, `${adminRoute}/${id}`, {
       method: "DELETE", cookie, body: { confirmation },

@@ -85,11 +85,11 @@ test("consultas de placa separam ficha simples e completa, reutilizam fichas rea
   });
   assert.equal(setup.status, 201);
   const cookie = setup.headers.get("set-cookie").split(";")[0];
-  const lookup = async (plate, session = cookie, purpose) => {
+  const lookup = async (plate, session = cookie, purpose, status = 200) => {
     const params = new URLSearchParams({ plate });
     if (purpose) params.set("purpose", purpose);
     const response = await fetch(`${base}/api/vehicles/lookup?${params}`, { headers: { Cookie: session } });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, status);
     return response.json();
   };
   const result = await lookup("ABC1D23");
@@ -143,6 +143,23 @@ test("consultas de placa separam ficha simples e completa, reutilizam fichas rea
     name: "Autônomo Teste", email: "autonomo@example.com", password: "senha-autonomo-teste", termsAccepted: true,
   });
   const callCount = (plate) => calls.filter((call) => call.body.placa === plate).length;
+  const blocked = await lookup("ABC1234", autonomousCookie, null, 403);
+  assert.match(blocked.error, /Premium/);
+  assert.equal(blocked.vehicle, undefined);
+  await lookup("FRD1E23", autonomousCookie, "oil", 403);
+  assert.equal(callCount("FRD1E23"), 0);
+  const freeStart = await lookup("ABC1234", autonomousCookie, "start-service");
+  assert.equal(freeStart.source, "local");
+  assert.equal(freeStart.vehicle.brand, "Marca Exemplo");
+  assert.equal(freeStart.vehicle.technicalDetails, undefined);
+  assert.equal(callCount("ABC1234"), 1);
+  const me = await fetch(base + "/api/auth/me", { headers: { Cookie: autonomousCookie } });
+  const { user } = await me.json();
+  const upgrade = await fetch(base + "/api/mechanical-tom/users/" + user.id, {
+    method: "PATCH", headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ plan: "premium" }),
+  });
+  assert.equal(upgrade.status, 200);
   assert.equal((await lookup("abc-1234", autonomousCookie)).source, "local");
   assert.equal(callCount("ABC1234"), 1);
 

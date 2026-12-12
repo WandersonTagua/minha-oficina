@@ -309,6 +309,10 @@ function showAuth() {
   garageVehicleLookupForm.querySelector("[data-lookup-vehicle]").disabled = false;
   clearGarageVehicleLookup();
   garageOilDialog.close();
+  garageObdDialog.close();
+  garageObdForm.reset();
+  garageObdResult.hidden = true;
+  garageObdStatus.textContent = "";
   document.getElementById("serviceHistoryEditor").close();
 }
 
@@ -1234,6 +1238,16 @@ function isOperationalRole(role = state.user?.role) {
   return ["manager", "reception"].includes(role);
 }
 
+function hasGaragePremium() {
+  return state.user?.role === "autonomous" && state.user.autonomousPlan === "premium";
+}
+
+function requireGaragePremium() {
+  if (hasGaragePremium()) return true;
+  showToast("Esta ferramenta está disponível no plano Premium.");
+  return false;
+}
+
 function roleLabel(role) {
   const labels = {
     owner: "Dono do site",
@@ -1494,7 +1508,8 @@ function setupRoleUi() {
       (role === "owner" && ownerSections.includes(section)) ||
       (isOperationalRole(role) && managerSections.includes(section)) ||
       (role === "employee" && employeeSections.includes(section)) ||
-      (role === "autonomous" && ["mechanicalTom", "vehicleLookup", "serviceHistory", "autonomousSales", "security"].includes(section));
+      (role === "autonomous" && ["mechanicalTom", "serviceHistory", "autonomousSales", "security"].includes(section)) ||
+      (section === "vehicleLookup" && hasGaragePremium());
     button.hidden = !visible || (button.hasAttribute("data-owner-only") && role !== "owner");
     if (role !== "owner" && button.dataset.teamMode === "create") button.hidden = true;
   });
@@ -3732,6 +3747,7 @@ async function loadApiUsage(event) {
 }
 
 function showSection(sectionName) {
+  if (sectionName === "vehicleLookup" && !requireGaragePremium()) return;
   if (state.user) {
     try {
       localStorage.setItem(lastSectionKey, JSON.stringify({ userId: state.user.id, section: sectionName }));
@@ -4240,7 +4256,7 @@ function renderGarageVehicleLookup(details, vehicle, homolog) {
     ficha.open = true;
     details.append(ficha);
   }
-  if (!homolog && state.user?.autonomousPlan === "premium") {
+  if (!homolog && hasGaragePremium()) {
     const oil = createElement("button", "button button-secondary", "Consultar óleo deste veículo");
     oil.type = "button";
     oil.addEventListener("click", () => openGarageOil(vehicle));
@@ -4252,6 +4268,7 @@ function renderGarageVehicleLookup(details, vehicle, homolog) {
 async function lookupVehicleForForm(form) {
   const user = state.user;
   const standalone = form === garageVehicleLookupForm;
+  if (standalone && !requireGaragePremium()) return;
   const plate = normalizePlate(form.elements.plate.value);
   const status = form.querySelector("[data-vehicle-status]");
   if (!plate) {
@@ -4758,10 +4775,7 @@ function showGarageOilChassis() {
 }
 
 function openGarageOil(vehicle) {
-  if (state.user?.autonomousPlan !== "premium") {
-    showToast("A Tabela de Óleo está disponível no plano Premium.");
-    return;
-  }
+  if (!requireGaragePremium()) return;
   garageOilRequest += 1;
   garageOilForm.reset();
   garageOilVehicleDetails.open = false;
@@ -4907,7 +4921,9 @@ const garageObdButton = garageObdForm.querySelector("button[type=submit]");
 const garageObdStatus = document.getElementById("garageObdStatus");
 const garageObdResult = document.getElementById("garageObdResult");
 
-document.getElementById("garageObd").addEventListener("click", () => garageObdDialog.showModal());
+document.getElementById("garageObd").addEventListener("click", () => {
+  if (requireGaragePremium()) garageObdDialog.showModal();
+});
 document.getElementById("closeGarageObd").addEventListener("click", () => garageObdDialog.close());
 garageObdInput.addEventListener("input", () => {
   garageObdResult.hidden = true;
@@ -4917,7 +4933,8 @@ garageObdInput.addEventListener("input", () => {
 });
 garageObdForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (garageObdButton.disabled) return;
+  if (garageObdButton.disabled || !requireGaragePremium()) return;
+  const user = state.user;
   const code = garageObdInput.value.trim().toUpperCase();
   garageObdResult.hidden = true;
   garageObdStatus.classList.remove("is-error");
@@ -4935,6 +4952,7 @@ garageObdForm.addEventListener("submit", async (event) => {
   garageObdStatus.textContent = "Consultando a Minha Oficina AI…";
   try {
     const result = await api("/api/obd/explain", { method: "POST", body: JSON.stringify({ code }) });
+    if (state.user !== user) return;
     document.getElementById("garageObdResultTitle").textContent = `Significado de ${result.code}`;
     document.getElementById("garageObdMeaning").textContent = result.meaning;
     for (const [id, items] of [["garageObdCauses", result.causes], ["garageObdChecks", result.checks]]) {
@@ -4949,6 +4967,7 @@ garageObdForm.addEventListener("submit", async (event) => {
     garageObdResult.hidden = false;
     garageObdStatus.textContent = "Explicação carregada.";
   } catch (error) {
+    if (state.user !== user) return;
     garageObdStatus.classList.add("is-error");
     garageObdStatus.textContent = error.status ? error.message : "Sem conexão para consultar a Minha Oficina AI. Tente novamente.";
   } finally {

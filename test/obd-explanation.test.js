@@ -31,9 +31,11 @@ test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a res
   const store = createEmptyStore();
   const password = "senha-local-ficticia";
   const passwordData = hashPassword(password);
-  for (const role of ["owner", "autonomous"]) {
-    const email = `${role}@example.com`;
-    store.users.push({ id: role, name: role, role, active: true, email, emailVerifiedAddress: email,
+  for (const [id, role, autonomousPlan] of [
+    ["owner", "owner"], ["free", "autonomous", "free"], ["autonomous", "autonomous", "premium"],
+  ]) {
+    const email = `${id}@example.com`;
+    store.users.push({ id, name: id, role, autonomousPlan, active: true, email, emailVerifiedAddress: email,
       passwordSalt: passwordData.salt, passwordHash: passwordData.hash });
   }
   fs.writeFileSync(process.env.DATA_FILE, JSON.stringify(store));
@@ -53,6 +55,7 @@ test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a res
   };
   const lookup = (body, cookie) => post("/api/obd/explain", body, cookie);
   const owner = await login("owner");
+  const free = await login("free");
   const autonomous = await login("autonomous");
   const usage = (cookie, month = "") => fetch(`http://127.0.0.1:${server.address().port}/api/admin/api-usage${month}`, {
     headers: cookie ? { Cookie: cookie } : {},
@@ -62,6 +65,9 @@ test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a res
   assert.equal((await usage(owner, "?month=2026-13")).status, 400);
   assert.equal((await lookup({ code: "P0300" })).status, 401);
   assert.equal((await lookup({ code: "P0300" }, owner)).status, 403);
+  const freeResult = await lookup({ code: "P0300" }, free);
+  assert.equal(freeResult.status, 403);
+  assert.match((await freeResult.json()).error, /Premium/);
   assert.equal((await lookup({ code: "ABC1D23" }, autonomous)).status, 400);
   assert.equal(calls.length, 0);
 
@@ -90,6 +96,7 @@ test("consulta OBD2 tenta outro modelo após 503, protege a chave e guarda a res
   assert.equal(localLimit.status, 429);
   assert.match((await localLimit.json()).error, /Aguarde um minuto/);
   assert.equal((await lookup({ code: "P0300" }, autonomous)).status, 200);
+  assert.equal((await lookup({ code: "P0300" }, free)).status, 403);
   assert.equal(calls.length, 3);
 
   const currentUsage = await usage(owner);

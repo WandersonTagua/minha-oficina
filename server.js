@@ -2546,8 +2546,8 @@ async function handleApi(request, response, pathname) {
   }
 
   if (request.method === "POST" && pathname === "/api/obd/explain") {
-    if (context.user.role !== "autonomous") {
-      sendJson(response, 403, { error: "Consulta disponível no painel do Mecânico Autônomo." });
+    if (context.user.role !== "autonomous" || context.user.autonomousPlan !== "premium") {
+      sendJson(response, 403, { error: "Os Códigos OBD2 estão disponíveis para o Mecânico Autônomo Premium." });
       return;
     }
     const body = await readJsonBody(request);
@@ -3449,16 +3449,23 @@ async function handleApi(request, response, pathname) {
 
   if (request.method === "GET" && pathname === "/api/vehicles/lookup") {
     const params = new URL(request.url, `http://${request.headers.host}`).searchParams;
+    const startServiceLookup = params.get("purpose") === "start-service";
+    const freeAutonomous = context.user.role === "autonomous" && context.user.autonomousPlan !== "premium";
+    if (freeAutonomous && !startServiceLookup) {
+      sendJson(response, 403, { error: "A Consulta Placa está disponível para o Mecânico Autônomo Premium." });
+      return;
+    }
     const plate = normalizePlate(params.get("plate"));
     if (!plate) {
       sendJson(response, 400, { error: "Informe a placa para consulta." });
       return;
     }
     const scope = context.user.role === "autonomous" ? context.user.id : "";
-    const simple = usesApiBrasil && params.get("purpose") === "start-service";
+    const simple = usesApiBrasil && startServiceLookup;
+    const basicFieldsOnly = simple || freeAutonomous;
     const vehicleForForm = (vehicle) => {
       const normalized = withLookupVehicleModel(vehicle);
-      if (!simple) return normalized;
+      if (!basicFieldsOnly) return normalized;
       const { plate, brand, model, year, color, source } = normalized;
       return { plate, brand, model, year, color, source };
     };
@@ -3478,7 +3485,7 @@ async function handleApi(request, response, pathname) {
         sendJson(response, 200, { found: true, homolog: true, source: apiVehicle.source, vehicle: vehicleForForm(apiVehicle) });
         return;
       }
-      const vehicle = await saveVehicleLookupForScope(plate, vehicleForForm(apiVehicle), scope, simple);
+      const vehicle = await saveVehicleLookupForScope(plate, simple ? vehicleForForm(apiVehicle) : apiVehicle, scope, simple);
       if (cached && usesApiBrasil) await recordApiUsage({ provider: "apibrasil", model: usageModel, outcome: "cache" });
       sendJson(response, 200, { found: true, source: cached ? "local" : vehicle.source || "api", vehicle: vehicleForForm(vehicle) });
       return;
