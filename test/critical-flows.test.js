@@ -252,6 +252,7 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(team.response.status, 200);
     assert.equal(team.body.users.length, 3);
     mechanicId = team.body.users.find((user) => user.email === "wanderson@mecanico.teste").id;
+    const originalManager = (await request(baseUrl, "/api/auth/me", { cookie: managerCookie })).body.user;
 
     const profile = await request(baseUrl, "/api/profile", {
       method: "PUT",
@@ -267,6 +268,9 @@ test("fluxos críticos da oficina", async (context) => {
       },
     });
     assert.equal(profile.response.status, 200);
+    assert.equal(profile.body.user.name, originalManager.name);
+    assert.equal(profile.body.user.organizationName, originalManager.organizationName);
+    assert.deepEqual(profile.body.user.profile, originalManager.profile);
     assert.equal(profile.body.user.organizationLocation.radiusMeters, 150);
     assert.equal(profile.body.user.organizationLocation.latitude, -12.2664);
     assert.equal(profile.body.user.organizationLocation.longitude, -38.9663);

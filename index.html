@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=106" />
+    <link rel="stylesheet" href="/styles.css?v=107" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -215,7 +215,7 @@
           </button>
           <button class="nav-item" data-section="profile">
             <span class="nav-icon">◉</span>
-            Meus dados
+            <span id="profileNavLabel">Meus dados</span>
           </button>
           <button class="nav-item" data-section="tv">
             <span class="nav-icon">▣</span>
@@ -310,7 +310,7 @@
                 <h2>Bem-vindo</h2>
                 <p>Acompanhe o serviço.</p>
               </div>
-              <div class="banner-symbol" data-organization-logo data-logo-fallback="OS" aria-hidden="true">OS</div>
+              <div class="banner-symbol" data-organization-logo data-logo-fallback-image="/icon-192.png?v=46" aria-hidden="true"><img src="/icon-192.png?v=46" alt="" /></div>
             </div>
 
             <div class="dispatch-grid">
@@ -544,18 +544,9 @@
               </div>
               <div class="form-footer">
                 <span id="profileSavedMessage"></span>
-                <button class="button button-primary" type="submit">Salvar meus dados</button>
+                <button class="button button-primary" id="profileSaveButton" type="submit">Salvar meus dados</button>
               </div>
             </form>
-            <section class="profile-collaborators card" id="profileCollaboratorsSection" hidden>
-              <div class="tv-form-header">
-                <div>
-                  <h3>Colaboradores</h3>
-                  <p>Gerencie função, status de acesso e dados dos colaboradores sem apagar histórico.</p>
-                </div>
-              </div>
-              <div class="team-list" id="profileCollaboratorsList"></div>
-            </section>
           </div>
         </section>
 
@@ -854,7 +845,7 @@
             <div class="attendance-hero">
               <div>
                 <span class="eyebrow eyebrow-light">INÍCIO DO EXPEDIENTE</span>
-                <h2>Olá, mecânico</h2>
+                <h2>Olá, <span id="attendanceMechanicName">mecânico</span></h2>
                 <p>Marque sua chegada para entrar automaticamente na fila da oficina.</p>
               </div>
               <span class="brand-mark attendance-hero-symbol"><img src="/icon-192.png?v=46" alt="" /></span>
@@ -1257,6 +1248,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=106"></script>
+    <script src="/app.js?v=109"></script>
   </body>
 </html>

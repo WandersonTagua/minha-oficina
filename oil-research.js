@@ -5,12 +5,23 @@ const fallbackModel = "gemini-3.5-flash-lite";
 const manufacturerDomains = new Map([
   ["chevrolet", ["chevrolet.com.br"]],
   ["fiat", ["fiat.com.br"]],
+  ["ford", ["ford.com.br", "fordservicecontent.com"]],
   ["volkswagen", ["vw.com.br"]],
 ]);
 const onix2024Manual = {
   uri: "https://meu.chevrolet.com.br/content/dam/gmownercenter/gmsa/gmbr/dynamic/manuals/2024/chevrolet/Onix/pt/om_ng-chevrolet_Onix_my24-pt_BR.pdf#page=282",
   title: "Chevrolet Onix e Onix Plus 2024 — Manual do Proprietário",
 };
+const fiestaRocam2013Manual = [
+  {
+    uri: "https://www.fordservicecontent.com/Ford_Content/Catalog/owner_information/Fiesta_RoCam_2013_BR.pdf#page=207",
+    title: "Ford Fiesta Rocam 2013 — Capacidade de óleo com filtro",
+  },
+  {
+    uri: "https://www.fordservicecontent.com/Ford_Content/Catalog/owner_information/Fiesta_RoCam_2013_BR.pdf#page=213",
+    title: "Ford Fiesta Rocam 2013 — Viscosidade e norma do óleo",
+  },
+];
 const manualCopies = new Map([
   ["fiat:argo:2023", {
     uri: "https://pt.scribd.com/document/675838341/handbook-argo-2023-2023",
@@ -223,6 +234,10 @@ async function analyzeOilSources(vehicle, sources, at, recordUsage) {
   return result.status === 503 ? interpretSearchResults(vehicle, indexed, fallbackModel, at, recordUsage) : result;
 }
 
+function verifiedOilResult(text, sources) {
+  return { status: 200, body: { text, sources, partial: false, suggestions: "", verifiedManual: true } };
+}
+
 async function researchEngineOil(body, userId, recordUsage) {
   const vehicle = {
     marca: oilField(body?.brand, 64),
@@ -237,18 +252,24 @@ async function researchEngineOil(body, userId, recordUsage) {
   const brand = vehicle.marca.toLowerCase().replace(/^vw$/, "volkswagen").replace(/^(?:gm|gm\/chevrolet|chevrolet\/gm)$/, "chevrolet");
   const modelWords = vehicle.modelo.toLowerCase().split(/[\s/]+/);
   const family = modelWords.find((word) => ![brand, "vw", "gm", "chev"].includes(word)) || modelWords[0];
+  const description = `${vehicle.modelo} ${vehicle.motor}`;
   if (brand === "chevrolet" && family === "onix" && vehicle.anoModelo === "2024") {
-    const identification = `${vehicle.modelo} ${vehicle.motor}`;
-    const turbo = /\b1[.,]0(?:\s*l)?(?:\s+l3)?\s+turbo\b/i.test(identification)
+    const turbo = /\b1[.,]0(?:\s*l)?(?:\s+l3)?\s+turbo\b/i.test(description)
       || (/\b(?:10t|1[.,]0t)(?:at|mt|tb)?\b/i.test(vehicle.modelo) && /\b(?:998|999|1000)\s*cm\b/i.test(vehicle.motor));
-    const conflicting = /\b(?:aspirad[oa]|sem turbo|1[.,][1-9])\b/i.test(identification);
+    const conflicting = /\b(?:aspirad[oa]|sem turbo|1[.,][1-9])\b/i.test(description);
     if (turbo && !conflicting) {
+      return verifiedOilResult("Viscosidade: SAE 5W-30\nNorma: dexos1\nCapacidade com troca do filtro: 3,75 L", [onix2024Manual]);
+    }
+  }
+  if (brand === "ford" && family === "fiesta" && vehicle.anoModelo === "2013"
+    && /(?:1[.,]6(?!\d)|\b159[89]\b)/i.test(description) && !/\b(?:new|sigma|16\s*v)\b/i.test(description)) {
+    if (/\brocam\b/i.test(description) && !/\b1[.,][0-57-9](?!\d)/.test(description)) {
+      return verifiedOilResult("Viscosidade: SAE 5W-30\nNorma: Ford WSS-M2C913-B\nCapacidade com troca do filtro: 4,1 L", fiestaRocam2013Manual);
+    }
+    if (!/\brocam\b/i.test(description)) {
       return { status: 200, body: {
-        text: "Viscosidade: SAE 5W-30\nNorma: dexos1\nCapacidade com troca do filtro: 3,75 L",
-        sources: [onix2024Manual],
-        partial: false,
-        suggestions: "",
-        verifiedManual: true,
+        needsConfirmation: "motor",
+        confirmationPrompt: "O motor é Zetec Rocam 1.6 8V ou Sigma 1.6 16V? Informe o motor e toque em Pesquisar óleo.",
       } };
     }
   }

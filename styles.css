@@ -750,6 +750,22 @@ input[type="file"]::file-selector-button:hover {
   border-radius: 12px;
 }
 
+.banner-symbol.has-default-logo {
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  filter: none;
+  opacity: 1;
+  transform: none;
+}
+
+.banner-symbol.has-default-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .workshop-logo-preview {
   width: 96px;
   aspect-ratio: 1;

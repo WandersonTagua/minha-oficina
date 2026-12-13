@@ -230,6 +230,15 @@ test("pesquisa de óleo exige Premium e usa as fontes do Tavily para a análise 
     brand: "GM", model: "CHEV/ONIX PLUS 10TAT", year: "2024", engine: "999 cm³", fuel: "Flex",
   }, premium);
   assert.deepEqual(await onixFromPlate.json(), onixAnswer);
+  const fiestaFromPlate = { brand: "Ford", model: "FORD/FIESTA SEDAN1.6FLEX", year: "2013", engine: "1598 cm³" };
+  const fiestaQuestion = await (await lookup(fiestaFromPlate, premium)).json();
+  assert.equal(fiestaQuestion.needsConfirmation, "motor");
+  assert.match(fiestaQuestion.confirmationPrompt, /Zetec Rocam 1\.6 8V ou Sigma 1\.6 16V/);
+  assert.equal(fiestaQuestion.text, undefined);
+  const fiestaAnswer = await (await lookup({ ...fiestaFromPlate, engine: "Zetec Rocam 1.6 8V" }, premium)).json();
+  assert.equal(fiestaAnswer.verifiedManual, true);
+  assert.match(fiestaAnswer.text, /SAE 5W-30.*WSS-M2C913-B.*4,1 L/s);
+  assert.equal(fiestaAnswer.sources.length, 2);
   assert.equal(calls.length, 0);
   assert.equal(searches.length, 0);
   assert.equal(chassisCalls.length, 0);

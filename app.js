@@ -188,8 +188,6 @@ const elements = {
   subscriptionPlan: document.querySelector("#subscriptionPlan"),
   teamPanels: document.querySelector("#teamPanels"),
   managerAttendancePanel: document.querySelector("#managerAttendancePanel"),
-  profileCollaboratorsSection: document.querySelector("#profileCollaboratorsSection"),
-  profileCollaboratorsList: document.querySelector("#profileCollaboratorsList"),
   teamTitle: document.querySelector("#teamTitle"),
   teamSubtitle: document.querySelector("#teamSubtitle"),
   teamFormTitle: document.querySelector("#teamFormTitle"),
@@ -705,6 +703,7 @@ function applyAuthenticatedUser(user) {
     shop: user.profile?.shop || user.organizationName || "",
   };
   elements.accountName.textContent = user.name;
+  document.getElementById("attendanceMechanicName").textContent = user.name?.trim().split(/\s+/)[0] || "mecânico";
   elements.accountEmail.textContent = user.email;
   elements.accountAvatar.textContent = user.name?.charAt(0).toLocaleUpperCase("pt-BR") || "M";
   document.body.classList.toggle("garage-ui", user.role === "autonomous");
@@ -757,11 +756,12 @@ function renderOrganizationBrand() {
 
   document.querySelectorAll("[data-organization-logo]").forEach((slot) => {
     slot.classList.toggle("has-logo", Boolean(logo));
+    slot.classList.toggle("has-default-logo", !logo && Boolean(slot.dataset.logoFallbackImage));
     slot.replaceChildren();
-    if (logo) {
+    if (logo || slot.dataset.logoFallbackImage) {
       const image = document.createElement("img");
-      image.src = logo;
-      image.alt = state.user?.organizationName || "Logotipo da oficina";
+      image.src = logo || slot.dataset.logoFallbackImage;
+      image.alt = logo ? state.user?.organizationName || "Logotipo da oficina" : "";
       slot.append(image);
     } else {
       slot.textContent = slot.dataset.logoFallback || "MO";
@@ -1540,6 +1540,7 @@ function setupRoleUi() {
   elements.teamFormToggleButton.hidden = role === "owner";
   setTeamFormCollapsed(role !== "owner");
   elements.teamNavLabel.textContent = role === "owner" ? "Clientes/Oficinas" : "Equipe/Fila";
+  document.getElementById("profileNavLabel").textContent = isOperationalRole(role) ? "Configurações da oficina" : "Meus dados";
   document.querySelector("#addToolButton").hidden = !["manager", "employee", "reception"].includes(role);
   document.querySelector("#reportButton").hidden = !isOperationalRole(role);
   document.querySelector("#sidebarReportButton").hidden = !isOperationalRole(role);
@@ -1595,7 +1596,6 @@ function renderTeam() {
   }
   if (!state.team.length) {
     elements.teamList.replaceChildren(createElement("p", "tool-card-subtitle", "Nenhum usuário cadastrado ainda."));
-    renderProfileCollaborators();
     return;
   }
   elements.teamList.replaceChildren(
@@ -1609,11 +1609,18 @@ function renderTeam() {
       const editButton = createElement("button", "playlist-remove", "Editar");
       editButton.type = "button";
       editButton.addEventListener("click", () => editTeamMember(user));
-      row.append(avatar, info, role, editButton);
+      const actions = createElement("div", "client-office-actions");
+      actions.append(editButton);
+      if (state.user?.role === "manager") {
+        const toggleButton = createElement("button", user.active === false ? "button button-primary" : "button button-danger", user.active === false ? "Ativar" : "Desativar");
+        toggleButton.type = "button";
+        toggleButton.addEventListener("click", () => updateTeamMember(user, { active: user.active === false }));
+        actions.append(toggleButton);
+      }
+      row.append(avatar, info, role, actions);
       return row;
     }),
   );
-  renderProfileCollaborators();
 }
 
 function createPendingInviteCard(invite) {
@@ -1780,39 +1787,6 @@ function createOwnerClientCard(user) {
   return row;
 }
 
-function renderProfileCollaborators() {
-  if (!elements.profileCollaboratorsSection || !elements.profileCollaboratorsList) return;
-  const visible = state.user?.role === "manager";
-  elements.profileCollaboratorsSection.hidden = !visible;
-  if (!visible) {
-    elements.profileCollaboratorsList.replaceChildren();
-    return;
-  }
-  if (!state.team.length) {
-    elements.profileCollaboratorsList.replaceChildren(createElement("p", "tool-card-subtitle", "Nenhum colaborador cadastrado ainda."));
-    return;
-  }
-  elements.profileCollaboratorsList.replaceChildren(
-    ...state.team.map((user) => {
-      const row = createElement("div", "team-row");
-      const avatar = createElement("span", "account-avatar", user.name.charAt(0).toLocaleUpperCase("pt-BR"));
-      const info = document.createElement("div");
-      info.append(createElement("strong", "", user.name));
-      info.append(createElement("small", "", `${roleLabel(user.role)} · ${user.email} · ${user.active === false ? "Desativado" : "Ativo"}`));
-      const actions = createElement("div", "client-office-actions");
-      const editButton = createElement("button", "button button-secondary", "Editar");
-      editButton.type = "button";
-      editButton.addEventListener("click", () => editTeamMember(user));
-      const toggleButton = createElement("button", user.active === false ? "button button-primary" : "button button-danger", user.active === false ? "Ativar" : "Desativar");
-      toggleButton.type = "button";
-      toggleButton.addEventListener("click", () => updateTeamMember(user, { active: user.active === false }));
-      actions.append(editButton, toggleButton);
-      row.append(avatar, info, actions);
-      return row;
-    }),
-  );
-}
-
 async function updateTeamMember(user, changes) {
   try {
     const body = {
@@ -1835,7 +1809,6 @@ async function updateTeamMember(user, changes) {
     });
     state.team = data.users || state.team.map((item) => (item.id === user.id ? data.user : item));
     renderTeam();
-    renderProfileCollaborators();
     showToast("Cadastro atualizado.");
   } catch (error) {
     showToast(error.message);
@@ -3288,10 +3261,16 @@ async function deleteTool(id) {
 
 function renderProfile() {
   const role = state.user?.role || "employee";
-  elements.profileSectionTitle.textContent = isOperationalRole(role) ? "Dados do gestor/oficina" : "Meus dados";
-  elements.profileSectionSubtitle.textContent = isOperationalRole(role)
-    ? "Informações vinculadas à oficina cadastrada pelo dono do site."
-    : "Estas informações ficam vinculadas ao seu cadastro.";
+  const officeSettings = isOperationalRole(role);
+  elements.profileSectionTitle.textContent = officeSettings ? "Configurações da oficina" : "Meus dados";
+  elements.profileSectionSubtitle.textContent = role === "manager"
+    ? "Atualize o logotipo e a localização da oficina."
+    : officeSettings ? "Atualize a localização da oficina." : "Estas informações ficam vinculadas ao seu cadastro.";
+  document.getElementById("profileSaveButton").textContent = officeSettings ? "Salvar configurações" : "Salvar meus dados";
+  for (const input of [elements.profileName, elements.profileSpecialty, elements.profilePhone, elements.profileShop]) {
+    input.closest(".field").hidden = officeSettings;
+    input.disabled = officeSettings;
+  }
 
   elements.profileViewName.textContent = state.profile.name || state.user?.name || "Nome não informado";
   elements.profileViewShop.textContent = state.profile.shop || state.user?.organizationName || "Oficina não informada";
@@ -3315,13 +3294,13 @@ function renderProfile() {
   elements.profilePhone.value = state.profile.phone || "";
   elements.profileShop.value = state.profile.shop || "";
   setProfileEditMode(state.profileEditing);
-  renderProfileCollaborators();
 }
 
 function setProfileEditMode(editing) {
   state.profileEditing = editing;
-  elements.profileView.hidden = editing;
-  elements.profileForm.hidden = !editing;
+  const officeSettings = isOperationalRole();
+  elements.profileView.hidden = editing || officeSettings;
+  elements.profileForm.hidden = !editing && !officeSettings;
   if (!editing) showManualWorkshopLocation(false);
 }
 
@@ -3402,13 +3381,15 @@ async function submitProfile(event) {
     return;
   }
   const profile = {
-    name: elements.profileName.value.trim(),
-    specialty: elements.profileSpecialty.value.trim(),
-    phone: elements.profilePhone.value.trim(),
-    shop: elements.profileShop.value.trim(),
     workshopLatitude: elements.workshopLatitude.value,
     workshopLongitude: elements.workshopLongitude.value,
   };
+  if (!isOperationalRole()) {
+    profile.name = elements.profileName.value.trim();
+    profile.specialty = elements.profileSpecialty.value.trim();
+    profile.phone = elements.profilePhone.value.trim();
+    profile.shop = elements.profileShop.value.trim();
+  }
   const button = event.currentTarget.querySelector('[type="submit"]');
   if (button.disabled) return;
   button.disabled = true;
@@ -3757,7 +3738,7 @@ function showSection(sectionName) {
   const titles = {
     home: "Início",
     inventory: "Inventário",
-    profile: "Meus dados",
+    profile: isOperationalRole() ? "Configurações da oficina" : "Meus dados",
     tv: "Painel TV",
     team: state.user?.role === "owner"
       ? state.teamMode === "create" ? "Cadastrar gestor" : "Clientes/Oficinas"
@@ -4893,7 +4874,7 @@ garageOilForm.addEventListener("submit", async (event) => {
     fontes: ["A pesquisa não encontrou fontes suficientes. Confira a versão e o código do motor antes de tentar novamente.", "engine"],
   }[result.needsConfirmation];
   if (confirmation) {
-    garageOilStatus.textContent = confirmation[0];
+    garageOilStatus.textContent = result.confirmationPrompt || confirmation[0];
     garageOilVehicleDetails.open = true;
     if (!garageOilChassisConfirmed) showGarageOilChassis();
     garageOilForm.elements[confirmation[1]].focus();

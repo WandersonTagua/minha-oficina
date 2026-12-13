@@ -4055,13 +4055,15 @@ async function handleApi(request, response, pathname) {
       }
       organization.logo = logo;
     }
-    context.user.profile = {
-      name: sanitizeText(body.name, 100) || context.user.name,
-      specialty: sanitizeText(body.specialty, 100),
-      phone: sanitizeText(body.phone, 30),
-      shop: sanitizeText(body.shop, 120),
-    };
-    context.user.name = context.user.profile.name;
+    if (!isOperationalRole(context.user.role)) {
+      context.user.profile = {
+        name: sanitizeText(body.name, 100) || context.user.name,
+        specialty: sanitizeText(body.specialty, 100),
+        phone: sanitizeText(body.phone, 30),
+        shop: sanitizeText(body.shop, 120),
+      };
+      context.user.name = context.user.profile.name;
+    }
     if (isOperationalRole(context.user.role) && context.user.organizationId) {
       const organization = findOrganization(context.store, context.user.organizationId);
       if (organization) {
@@ -4072,7 +4074,6 @@ async function handleApi(request, response, pathname) {
           sendJson(response, 400, { error: "Informe latitude entre -90 e 90 e longitude entre -180 e 180." });
           return;
         }
-        organization.name = context.user.profile.shop || organization.name;
         organization.location ||= { latitude: null, longitude: null, radiusMeters: 150 };
         if (latitude !== null && longitude !== null) {
           organization.location.latitude = latitude;

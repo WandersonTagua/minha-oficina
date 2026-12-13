@@ -3,6 +3,7 @@ package br.com.minhaoficina.dev;
 import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -28,7 +29,9 @@ public class MainActivity extends ComponentActivity {
 
     private static final String HOST = "minha-oficina-dev.onrender.com";
     private static final String HOME = "https://" + HOST + "/";
+    private static final String LOCAL_PREVIEW = "http://127.0.0.1:3218/";
     private static final int LOCATION = 2;
+    private boolean localPreview;
     private WebView webView;
     private PhotoFileChooser fileChooser;
     private WorkshopNotifications workshopNotifications;
@@ -49,6 +52,8 @@ public class MainActivity extends ComponentActivity {
     @Override
     public void onCreate(Bundle savedState) {
         super.onCreate(savedState);
+        localPreview = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                && getIntent().getBooleanExtra("local_preview", false);
         webView = new WebView(this);
         webView.setBackgroundColor(Color.rgb(14, 19, 29));
         if (Build.VERSION.SDK_INT >= 30) {
@@ -133,11 +138,17 @@ public class MainActivity extends ComponentActivity {
                     Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION);
             }
         });
-        if (savedState == null || webView.restoreState(savedState) == null) webView.loadUrl(HOME);
+        if (savedState == null || webView.restoreState(savedState) == null) {
+            webView.loadUrl(localPreview ? LOCAL_PREVIEW : HOME);
+        }
         webBack.setEnabled(webView.canGoBack());
     }
 
-    private static boolean isAppUrl(Uri url) {
+    private boolean isAppUrl(Uri url) {
+        if (localPreview) {
+            return "http".equalsIgnoreCase(url.getScheme())
+                    && "127.0.0.1".equals(url.getHost()) && url.getPort() == 3218;
+        }
         return "https".equalsIgnoreCase(url.getScheme()) && HOST.equalsIgnoreCase(url.getHost())
             && (url.getPort() == -1 || url.getPort() == 443);
     }
