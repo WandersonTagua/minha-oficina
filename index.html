@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=112" />
+    <link rel="stylesheet" href="/styles.css?v=113" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -204,7 +204,7 @@
           <span class="brand-mark"><img src="/icon-192.png?v=46" alt="" /></span>
           <span>
             <strong>Minha Oficina</strong>
-            <small>Gestão de Oficina</small>
+            <small id="sidebarBrandSubtitle">Gestão de Oficina</small>
           </span>
         </a>
 
@@ -639,6 +639,11 @@
             <form class="api-usage-filter" id="apiUsageForm">
               <label class="field"><span>Mês de referência</span><input name="month" type="month" required /></label>
               <button class="button button-primary" type="submit">Atualizar</button>
+              <div class="owner-api-summary" aria-label="Resumo do uso no mês">
+                <div><span>FALHAS NO MÊS</span><strong id="ownerApiFailures">—</strong></div>
+                <div><span>ECONOMIA CACHE</span><strong id="ownerApiCache">—</strong></div>
+                <div><span>CUSTO</span><strong>Consultar provedores</strong></div>
+              </div>
             </form>
             <p class="api-usage-status" id="apiUsageStatus" role="status"></p>
             <div class="api-usage-cards" id="apiUsageResults" hidden>
@@ -667,6 +672,8 @@
             </div>
 
             <div class="security-grid">
+              <div class="owner-credentials">
+                <div class="owner-credentials-heading"><span class="eyebrow">CONTA E PROTEÇÃO</span><h3>Credenciais de acesso</h3><p>Gerencie sua senha e o e-mail de autenticação.</p></div>
               <form class="profile-form card is-collapsed" id="changePasswordForm">
                 <div class="tv-form-header">
                   <div>
@@ -702,10 +709,11 @@
               </article>
 
               <article class="profile-form card" id="ownerEmailChangeCard" hidden>
-                <h3>Alterar e-mail de login</h3>
-                <p>Confirme o novo endereço pelo link que você receber.</p>
+                <div><h3>Alterar e-mail de login <small id="ownerSecurityEmail"></small></h3>
+                <p>Confirme o novo endereço pelo link que você receber.</p></div>
                 <button class="button button-secondary" id="openOwnerEmailChange" type="button" aria-haspopup="dialog">Alterar e-mail</button>
               </article>
+              </div>
 
               <article class="profile-form card" id="backupCard">
                 <div class="tv-form-header">
@@ -851,7 +859,7 @@
 
             <div class="team-panels" id="teamPanels">
               <article class="card team-card">
-                <h3 id="teamListTitle">Usuários cadastrados</h3>
+                <div class="owner-list-heading"><h3 id="teamListTitle">Usuários cadastrados</h3><p>Gerencie planos de assinatura e acesso operacional</p></div>
                 <div class="team-list" id="teamList"></div>
               </article>
               <article class="card team-card" id="managerAttendancePanel">
@@ -907,8 +915,7 @@
               <div class="team-list" id="autonomousApplicationsList"></div>
             </article>
             <article class="card team-card" id="autonomousSponsorAdmin" hidden>
-              <h2>Publicidade do Mecânico Autônomo</h2>
-              <p id="autonomousSponsorStatus" aria-live="polite"></p>
+              <div class="owner-sponsor-heading"><div><h2>Publicidade do Mecânico Autônomo</h2><p id="autonomousSponsorStatus" aria-live="polite"></p></div><button class="button button-secondary" id="toggleAutonomousSponsor" type="button" hidden></button></div>
               <form id="autonomousSponsorForm">
                 <label class="field">Nome do patrocinador
                   <input name="sponsorName" maxlength="80" required />
@@ -917,8 +924,7 @@
                   <input name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" required />
                   <small>Formato recomendado: 16:9. JPG, PNG, WebP, MP4 ou WebM, até 10 MB.</small>
                 </label>
-                <button class="button button-primary" type="submit">Publicar banner</button>
-                <button class="button" id="toggleAutonomousSponsor" type="button" hidden></button>
+                <button class="button button-primary" type="submit">Salvar e publicar banner</button>
               </form>
               <div class="owner-sponsor-preview"><strong>PRÉ-VISUALIZAÇÃO NO APP (16:9)</strong><div id="ownerSponsorPreview"><p>Nenhum banner cadastrado.</p></div></div>
             </article>
@@ -1258,6 +1264,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=114"></script>
+    <script src="/app.js?v=115"></script>
   </body>
 </html>

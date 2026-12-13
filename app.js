@@ -451,6 +451,9 @@ async function renderAutonomousSponsor(options, route = sponsorRoute) {
       sponsorToggle.hidden = !sponsor;
       sponsorToggle.textContent = sponsor?.visible ? "Ocultar banner" : "Exibir banner";
       sponsorToggle.dataset.visible = String(!sponsor?.visible);
+      sponsorToggle.setAttribute("aria-pressed", String(Boolean(sponsor?.visible)));
+      if (options?.method === "POST") sponsorForm.reset();
+      if (!sponsorForm.matches(":focus-within")) sponsorForm.elements.sponsorName.value = sponsor?.name || "";
       const preview = document.getElementById("ownerSponsorPreview");
       preview.replaceChildren();
       if (sponsor) {
@@ -460,7 +463,6 @@ async function renderAutonomousSponsor(options, route = sponsorRoute) {
         else media.alt = `Banner de ${sponsor.name}`;
         preview.append(media);
       } else preview.append(createElement("p", "", "Nenhum banner cadastrado."));
-      if (options?.method === "POST") sponsorForm.reset();
       return;
     }
     if (!sponsorBanner.closest(".page-section").classList.contains("active")) return;
@@ -711,6 +713,7 @@ function applyAuthenticatedUser(user) {
   updateServiceSoundButtons();
   document.getElementById("accountEmailCard").hidden = Boolean(user.emailVerified);
   document.getElementById("ownerEmailChangeCard").hidden = user.role !== "owner";
+  document.getElementById("ownerSecurityEmail").textContent = user.email || "";
   state.profile = {
     name: user.profile?.name || user.name || "",
     specialty: user.profile?.specialty || "",
@@ -724,6 +727,7 @@ function applyAuthenticatedUser(user) {
   document.body.classList.toggle("garage-ui", user.role === "autonomous");
   document.body.classList.toggle("workshop-ui", user.role !== "autonomous");
   document.body.classList.toggle("owner-ui", user.role === "owner");
+  document.getElementById("sidebarBrandSubtitle").textContent = user.role === "owner" ? "Administração SaaS" : "Gestão de Oficina";
   document.body.classList.toggle("workshop-mechanic", user.role === "employee");
   let dayMode = false;
   try {
@@ -1748,7 +1752,7 @@ function createOwnerClientCard(user) {
   const subscription = user.organizationSubscription || {};
   const row = createElement("div", "client-office-card");
   const header = createElement("div", "client-office-header");
-  const avatar = createElement("span", "account-avatar", user.organizationName.charAt(0).toLocaleUpperCase("pt-BR") || user.name.charAt(0).toLocaleUpperCase("pt-BR"));
+  const avatar = createElement("span", "account-avatar", (user.organizationName || user.name || "O").charAt(0).toLocaleUpperCase("pt-BR"));
   if (user.organizationLogo) {
     const logo = document.createElement("img");
     logo.src = user.organizationLogo;
@@ -1757,20 +1761,24 @@ function createOwnerClientCard(user) {
     avatar.replaceChildren(logo);
   }
   const info = document.createElement("div");
-  info.append(createElement("strong", "", user.organizationName || "Oficina sem nome"));
-  info.append(createElement("small", "", `${user.organizationLegalName || user.name} · ${user.email}`));
+  const heading = createElement("strong", "owner-client-name", user.name || "Gestor");
+  heading.append(createElement("span", "owner-client-office", ` · ${user.organizationName || "Oficina sem nome"}`));
+  info.append(heading, createElement("small", "", user.email || ""));
   const statusClass = subscription.status === "active" ? "is-active" : "is-blocked";
   const status = createElement("span", `subscription-chip ${statusClass}`, statusLabel(subscription.status));
   header.append(avatar, info, status);
 
   const details = createElement("div", "client-office-details");
-  details.append(
-    createElement("span", "", `CNPJ: ${formatCnpj(user.organizationCnpj) || "Não informado"}`),
-    createElement("span", "", `Contato: ${user.organizationPhone || user.organizationEmail || "Não informado"}`),
-    createElement("span", "", `Cidade/UF: ${[user.organizationCity, user.organizationState].filter(Boolean).join("/") || "Não informado"}`),
-    createElement("span", "", `Plano: ${planLabel(subscription.plan)}`),
-    createElement("span", "", `Vence em: ${formatDate(subscription.expiresAt)}`),
-  );
+  for (const [label, value] of [
+    ["CNPJ", formatCnpj(user.organizationCnpj) || "Não informado"],
+    ["CONTATO", user.organizationPhone || user.organizationEmail || "Não informado"],
+    ["CIDADE/UF", [user.organizationCity, user.organizationState].filter(Boolean).join("/") || "Não informado"],
+    ["PLANO", planLabel(subscription.plan)], ["VENCE EM", formatDate(subscription.expiresAt)],
+  ]) {
+    const field = createElement("span", "owner-client-detail");
+    field.append(createElement("small", "", label), createElement("strong", "", value));
+    details.append(field);
+  }
   if (subscription.expiringSoon) {
     const warning = subscription.daysRemaining === 0
       ? "Vence hoje"
@@ -3772,6 +3780,8 @@ function renderApiUsage(entries) {
   const sum = (items, field = "count") => items.reduce((total, item) => total + item[field], 0);
   const outcome = (items, status) => sum(items.filter((item) => item.outcome === status));
   const geminiCalls = gemini.filter((item) => item.outcome !== "cache");
+  document.getElementById("ownerApiFailures").textContent = `${apiUsageNumber.format(outcome(gemini, "error") + outcome(vehicles, "error"))} falhas registradas`;
+  document.getElementById("ownerApiCache").textContent = `${apiUsageNumber.format(outcome(gemini, "cache") + outcome(vehicles, "cache"))} consultas reaproveitadas`;
   for (const [id, items] of [["geminiCacheMeter", gemini], ["vehicleCacheMeter", vehicles]]) {
     const cached = outcome(items, "cache");
     const total = sum(items);

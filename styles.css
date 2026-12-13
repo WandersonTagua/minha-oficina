@@ -3375,14 +3375,28 @@ input[type="file"]::file-selector-button:hover {
 .owner-filter-group button[aria-pressed="true"] { background: #364861; color: #fff; }
 .owner-ui #teamPanels.owner-client-mode > .team-card { padding: 0; border: 0; background: transparent; }
 .owner-ui #teamListTitle { margin: 0 0 15px; }
+.owner-list-heading p { display: none; }
+.owner-ui .owner-list-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.owner-ui .owner-list-heading #teamListTitle { margin: 0; }
+.owner-ui .owner-list-heading p { display: block; margin: 0; color: var(--garage-muted); font-size: 11px; }
+.owner-ui #sidebarBrandSubtitle { color: #ffc455; }
+.owner-ui .sidebar .nav-item.active { color: #ffd260; border: 1px solid #b38031; border-left: 4px solid #ffbd3f; }
 .owner-ui #teamList .client-office-card { padding: 20px; border-radius: 16px; }
 .owner-ui #teamList .client-office-header strong { font-size: 16px; }
+.owner-ui .owner-client-office { color: var(--garage-muted); font-size: 11px; font-weight: 500; }
+.owner-ui #teamList .account-avatar { width: 40px; height: 40px; font-size: 14px; }
 .owner-ui #teamList .client-office-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; padding: 12px; border: 1px solid var(--garage-line); border-radius: 12px; background: var(--garage-bg); }
 .owner-ui #teamList .client-office-details span:not(.subscription-warning) { padding: 5px; border-radius: 0; background: transparent; }
+.owner-ui .owner-client-detail { display: grid; gap: 5px; min-width: 0; }
+.owner-ui .owner-client-detail small { color: var(--garage-muted); font-size: 9px; font-weight: 700; }
+.owner-ui .owner-client-detail strong { color: var(--garage-text); overflow-wrap: anywhere; font-size: 11px; }
+.owner-ui .owner-client-detail:nth-child(4) strong { color: var(--garage-gold); }
 .owner-ui #teamList .client-office-actions { justify-content: flex-start; padding-top: 10px; border-top: 1px solid var(--garage-line); }
 .owner-ui .owner-action-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .owner-ui .owner-action-label { color: var(--garage-muted); font-size: 9px; font-weight: 800; }
 .owner-ui .owner-subscription-actions { padding: 7px; border: 1px solid var(--garage-line); border-radius: 10px; background: var(--garage-bg); }
+.owner-ui #teamList .client-office-actions { justify-content: space-between; }
+@media (min-width: 1100px) { .owner-ui .owner-filters { grid-template-columns: minmax(250px, 1fr) auto; align-items: center; } }
 .owner-ui #teamList .subscription-chip.is-active { background: #07583f77; color: #86e7c4; }
 .owner-ui #teamList .subscription-chip.is-blocked { background: #722b3977; color: #ffabb9; }
 .owner-ui .profile-layout, .owner-ui #mechanicalTomSection .attendance-mobile { max-width: 1120px; }
@@ -3415,6 +3429,47 @@ input[type="file"]::file-selector-button:hover {
 .owner-ui #vehicleCacheMeter progress { accent-color: #ffa500; }
 .owner-ui .api-usage-filter { padding: 16px; border: 1px solid var(--garage-line); border-radius: 16px; background: var(--garage-panel); }
 .owner-ui .api-usage-metrics > div { background: var(--garage-bg); }
+.owner-ui .api-usage-layout > .section-intro { display: none; }
+.owner-ui .api-usage-filter { align-items: end; gap: 10px; }
+.owner-ui .api-usage-filter .field { flex: 0 1 175px; }
+.owner-api-summary { display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)); gap: 10px; flex: 1 1 450px; margin-left: auto; }
+.owner-api-summary > div { display: grid; gap: 5px; padding: 10px 12px; border: 1px solid var(--garage-line); border-radius: 11px; background: var(--garage-bg); }
+.owner-api-summary span { color: var(--garage-muted); font-size: 10px; font-weight: 700; }
+.owner-api-summary strong { color: var(--garage-text); font-size: 11px; }
+.owner-api-summary > div:nth-child(1) strong { color: #60dcb2; }
+.owner-api-summary > div:nth-child(2) strong { color: #ffc455; }
+.owner-ui .api-usage-metrics dt { font-size: 11px; }
+.owner-ui .api-usage-metrics dd { font-size: 22px; }
+.owner-ui .api-usage-cards .profile-form { padding: 20px; }
+.owner-ui .api-usage-cards .tv-form-header { padding-bottom: 14px; border-bottom: 1px solid var(--garage-line); }
+.owner-credentials { display: contents; }
+.owner-credentials-heading { display: none; }
+.owner-ui .security-grid { display: grid; gap: 18px; }
+.owner-ui #securitySection .section-intro { display: none; }
+.owner-ui .owner-credentials { display: grid; padding: 20px 22px; border: 1px solid var(--garage-line); border-radius: 18px; background: var(--garage-panel); }
+.owner-ui .owner-credentials-heading { display: block; padding-bottom: 16px; border-bottom: 1px solid var(--garage-line); }
+.owner-ui .owner-credentials-heading h3 { margin: 8px 0 3px; }
+.owner-ui .owner-credentials-heading p { margin: 0; color: var(--garage-muted); font-size: 12px; }
+.owner-ui .owner-credentials .profile-form:not([hidden]) { padding: 18px 0; border: 0; border-radius: 0; background: transparent; }
+.owner-ui #ownerEmailChangeCard:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--garage-line); }
+.owner-ui #ownerEmailChangeCard h3 { margin: 0; }
+.owner-ui #ownerEmailChangeCard p { margin: 4px 0 0; color: var(--garage-muted); }
+.owner-ui #ownerSecurityEmail { display: inline-block; margin-left: 8px; padding: 4px 6px; border-radius: 5px; background: var(--garage-bg); color: var(--garage-muted); font-size: 10px; overflow-wrap: anywhere; }
+.owner-ui #backupCard .security-note { border: 1px solid #876c25; background: #4939193d; }
+.owner-ui #downloadBackupButton { background: linear-gradient(110deg, #347eef, #2357d7); color: #fff; }
+.owner-ui #securitySection .legal-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.owner-ui #securitySection .legal-card .tv-form-header { margin: 0; }
+.owner-ui #mechanicalTomSection .attendance-mobile { display: flex; flex-direction: column; gap: 18px; }
+.owner-ui #autonomousApplicationsPanel { order: 0; }
+.owner-ui #autonomousSponsorAdmin { order: 1; }
+.owner-ui #autonomousUsersPanel { order: 2; }
+.owner-ui .owner-sponsor-heading { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--garage-line); }
+.owner-ui .owner-sponsor-heading h2 { margin: 0; font-size: 17px; }
+.owner-ui .owner-sponsor-heading p { margin: 5px 0 0; color: var(--garage-muted); font-size: 12px; }
+.owner-ui #autonomousSponsorForm input[type="file"] { min-height: 68px; padding: 14px; border-style: dashed; }
+.owner-ui #autonomousApplicationsPanel { padding: 16px 20px; }
+.owner-ui #autonomousApplicationsPanel h2 { margin: 0 0 6px; font-size: 15px; }
+@media (max-width: 650px) { .owner-api-summary { grid-template-columns: 1fr; } .owner-ui .owner-credentials { padding: 18px; } }
 @media (max-width: 800px) { .owner-ui #teamForm:not([hidden]) { display: flex; flex-direction: column; gap: 16px; } .owner-ui #teamForm > * { width: 100%; } .owner-ui #teamForm > .tv-form-header, .owner-ui #teamForm > .form-grid, .owner-ui #teamForm > .form-footer { border: 1px solid var(--garage-line); border-radius: 16px; padding: 18px; } .owner-ui #autonomousSponsorAdmin { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .owner-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .owner-stat-grid .owner-stat:last-child { grid-column: 1 / -1; } .owner-ui #teamList .client-office-header { grid-template-columns: auto minmax(0, 1fr) auto; } }
 .workshop-ui .notification-bell svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
