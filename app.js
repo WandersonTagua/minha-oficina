@@ -44,6 +44,7 @@ const state = {
 const androidPushBridge = window.MinhaOficinaAndroidPush;
 let androidPushUser;
 let androidPushRegistered = false;
+let webPushRegistered = false;
 
 const elements = {
   loginForm: document.querySelector("#loginForm"),
@@ -206,8 +207,6 @@ const elements = {
   checkInButton: document.querySelector("#checkInButton"),
   checkOutButton: document.querySelector("#checkOutButton"),
   enableNotificationsButton: document.querySelector("#enableNotificationsButton"),
-  toggleServiceSounds: document.querySelector("#toggleServiceSounds"),
-  testServiceSounds: document.querySelector("#testServiceSounds"),
   employeeAttendanceList: document.querySelector("#employeeAttendanceList"),
   availableMechanicsList: document.querySelector("#availableMechanicsList"),
   activeServicesList: document.querySelector("#activeServicesList"),
@@ -263,6 +262,7 @@ function showAuth() {
   state.user = null;
   androidPushUser = null;
   androidPushRegistered = false;
+  webPushRegistered = false;
   state.serviceSoundsEnabled = false;
   updateServiceSoundButtons();
   stopServiceAudio();
@@ -800,10 +800,29 @@ function loadServiceSoundPreference(userId) {
 }
 
 function updateServiceSoundButtons() {
-  const visible = state.user?.role === "employee" && Boolean(ServiceAudioContext) && !androidPushRegistered;
-  elements.toggleServiceSounds.hidden = !visible;
-  elements.toggleServiceSounds.textContent = state.serviceSoundsEnabled ? "Desativar sons de serviço" : "Ativar sons de serviço";
-  elements.testServiceSounds.hidden = !visible || !state.serviceSoundsEnabled;
+  const button = elements.enableNotificationsButton;
+  const active = state.user?.role === "employee" && notificationsAllowed() && (androidPushRegistered || webPushRegistered);
+  button.hidden = state.user?.role !== "employee";
+  button.classList.toggle("is-active", Boolean(active));
+  button.setAttribute("aria-pressed", String(Boolean(active)));
+  button.setAttribute("aria-label", active ? "Desativar notificações e sons" : "Ativar notificações e sons");
+  button.title = active ? "Notificações e sons ativados" : "Notificações e sons desativados";
+}
+
+function notificationsPreferenceKey() { return `minha-oficina-notifications:${state.user?.id || ""}`; }
+function notificationsAllowed() {
+  try { return localStorage.getItem(notificationsPreferenceKey()) !== "off"; } catch { return true; }
+}
+function setNotificationsAllowed(enabled) {
+  try { localStorage.setItem(notificationsPreferenceKey(), enabled ? "on" : "off"); } catch {}
+}
+function setServiceSounds(enabled) {
+  state.serviceSoundsEnabled = enabled;
+  try {
+    const key = serviceSoundPreferenceKey(state.user.id);
+    if (enabled) localStorage.setItem(key, "on"); else localStorage.removeItem(key);
+  } catch {}
+  if (!enabled) stopServiceAudio();
 }
 
 async function resumeServiceAudio() {
@@ -858,19 +877,6 @@ async function previewServiceSounds() {
   }
 }
 
-function toggleServiceSounds() {
-  if (state.user?.role !== "employee") return;
-  state.serviceSoundsEnabled = !state.serviceSoundsEnabled;
-  try {
-    const key = serviceSoundPreferenceKey(state.user.id);
-    if (state.serviceSoundsEnabled) localStorage.setItem(key, "on");
-    else localStorage.removeItem(key);
-  } catch {}
-  updateServiceSoundButtons();
-  if (state.serviceSoundsEnabled) void previewServiceSounds();
-  else stopServiceAudio();
-}
-
 function unlockServiceAudio(event) {
   if (!event.isTrusted || !state.serviceSoundsEnabled || serviceAudioContext?.state === "running") return;
   void resumeServiceAudio().catch(() => {});
@@ -922,35 +928,17 @@ async function getPushPublicKey() {
 }
 
 async function updateNotificationButton() {
-  if (!elements.enableNotificationsButton) return;
-  const visible = state.user?.role === "employee" && (Boolean(androidPushBridge) || supportsPushNotifications());
-  elements.enableNotificationsButton.hidden = !visible;
-  if (!visible) return;
-
+  updateServiceSoundButtons();
+  if (state.user?.role !== "employee" || !notificationsAllowed()) return;
   if (androidPushBridge) {
-    elements.enableNotificationsButton.textContent = "Ativar notificações no Android";
-    elements.enableNotificationsButton.disabled = false;
     androidPushUser = state.user;
     androidPushBridge.postMessage("status");
-    return;
   }
-
-  if (Notification.permission === "granted") {
-    elements.enableNotificationsButton.textContent = "Notificações ativadas";
-    elements.enableNotificationsButton.disabled = false;
-    return;
-  }
-  if (Notification.permission === "denied") {
-    elements.enableNotificationsButton.textContent = "Notificações bloqueadas";
-    elements.enableNotificationsButton.disabled = true;
-    return;
-  }
-  elements.enableNotificationsButton.textContent = "Ativar notificações";
-  elements.enableNotificationsButton.disabled = false;
 }
 
 async function enablePushNotifications() {
   if (androidPushBridge) {
+    setNotificationsAllowed(true);
     androidPushUser = state.user;
     androidPushBridge.postMessage("enable");
     return;
@@ -967,6 +955,9 @@ async function enablePushNotifications() {
       return;
     }
     await syncPushSubscription();
+    setNotificationsAllowed(true);
+    setServiceSounds(true);
+    await resumeServiceAudio();
     await updateNotificationButton();
     showToast("Notificações ativadas.");
   } catch (error) {
@@ -975,7 +966,7 @@ async function enablePushNotifications() {
 }
 
 async function syncPushSubscription() {
-  if (androidPushBridge || !supportsPushNotifications() || state.user?.role !== "employee" || Notification.permission !== "granted") {
+  if (androidPushBridge || !notificationsAllowed() || !supportsPushNotifications() || state.user?.role !== "employee" || Notification.permission !== "granted") {
     return;
   }
   const registration = await navigator.serviceWorker.ready;
@@ -999,6 +990,9 @@ async function syncPushSubscription() {
     method: "POST",
     body: JSON.stringify({ subscription }),
   });
+  webPushRegistered = true;
+  setServiceSounds(true);
+  updateServiceSoundButtons();
 }
 
 async function syncPushSubscriptionQuietly() {
@@ -1014,25 +1008,27 @@ if (androidPushBridge) {
     const user = androidPushUser;
     if (user !== state.user || user?.role !== "employee") return;
     const { status, token } = JSON.parse(event.data);
-    const button = elements.enableNotificationsButton;
+    if (!notificationsAllowed()) return;
     if (status !== "ready") {
       androidPushRegistered = false;
       updateServiceSoundButtons();
-      button.textContent = status === "denied" ? "Permitir notificações no Android" : "Ativar notificações no Android";
       if (status === "denied") showToast("Verifique a permissão de notificações nas configurações do Android.");
       return;
     }
     try {
       await api("/api/push/android/subscribe", { method: "POST", body: JSON.stringify({ token }) });
       if (user !== state.user) return;
+      if (!notificationsAllowed()) {
+        await api("/api/push/android/unsubscribe", { method: "POST" });
+        return;
+      }
       androidPushRegistered = true;
+      setServiceSounds(true);
       updateServiceSoundButtons();
-      button.textContent = "Notificações do Android ativadas";
     } catch (error) {
       if (user !== state.user) return;
       androidPushRegistered = false;
       updateServiceSoundButtons();
-      button.textContent = "Ativar notificações no Android";
       showToast(error.message);
     }
   };
@@ -5113,9 +5109,36 @@ elements.installButton.addEventListener("click", installApp);
 for (const id of ["closeInstallApp", "doneInstallApp"]) {
   document.getElementById(id).addEventListener("click", () => document.getElementById("installAppDialog").close());
 }
-elements.enableNotificationsButton.addEventListener("click", enablePushNotifications);
-elements.toggleServiceSounds.addEventListener("click", toggleServiceSounds);
-elements.testServiceSounds.addEventListener("click", previewServiceSounds);
+elements.enableNotificationsButton.addEventListener("click", async () => {
+  if (!(androidPushRegistered || webPushRegistered)) {
+    setNotificationsAllowed(true);
+    await enablePushNotifications();
+    return;
+  }
+  const button = elements.enableNotificationsButton;
+  button.disabled = true;
+  setNotificationsAllowed(false);
+  try {
+    if (androidPushBridge) {
+      await api("/api/push/android/unsubscribe", { method: "POST" });
+      androidPushRegistered = false;
+    } else {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        await api("/api/push/unsubscribe", { method: "POST", body: JSON.stringify({ endpoint: subscription.endpoint }) });
+        await subscription.unsubscribe();
+      }
+      webPushRegistered = false;
+    }
+    setServiceSounds(false);
+    updateServiceSoundButtons();
+    showToast("Notificações e sons desativados neste aparelho.");
+  } catch (error) {
+    setNotificationsAllowed(true);
+    showToast(error.message || "Não foi possível desativar as notificações.");
+  } finally { button.disabled = false; }
+});
 document.addEventListener("click", unlockServiceAudio);
 document.addEventListener("keydown", unlockServiceAudio);
 elements.openTvButton.addEventListener("click", () => {

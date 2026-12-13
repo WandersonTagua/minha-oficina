@@ -2833,6 +2833,20 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  if (request.method === "POST" && pathname === "/api/push/android/unsubscribe") {
+    if (context.user.role !== "employee") {
+      sendJson(response, 403, { error: "Notificações de serviço disponíveis para mecânicos da oficina." });
+      return;
+    }
+    const activeSession = context.store.authSessions[context.session.digest];
+    if (activeSession?.androidPushToken) {
+      delete activeSession.androidPushToken;
+      await writeStore(context.store);
+    }
+    sendJson(response, 200, { ok: true });
+    return;
+  }
+
   if (request.method === "POST" && pathname === "/api/push/subscribe") {
     const body = await readJsonBody(request);
     const subscription = normalizeSubscription(body.subscription || body);

@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=109" />
+    <link rel="stylesheet" href="/styles.css?v=110" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -293,6 +293,7 @@
             <span class="garage-role-subtitle" id="garageRoleSubtitle" hidden>Mecânico Autônomo</span>
           </div>
           <div class="topbar-actions">
+            <button class="garage-icon-button notification-bell" id="enableNotificationsButton" type="button" aria-label="Ativar notificações e sons" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="bell-body" d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></button>
             <button class="garage-icon-button" id="garageTheme" type="button" aria-label="Ativar modo claro" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button>
             <button class="button button-secondary" id="reportButton">
               <span>▤</span>
@@ -860,13 +861,6 @@
                 <button class="button button-secondary attendance-button" id="checkOutButton" type="button" hidden>Sair da fila</button>
               </div>
             </div>
-            <div class="attendance-preferences service-sound-actions">
-              <button class="button button-secondary attendance-button" id="enableNotificationsButton" type="button" hidden>
-                Ativar notificações
-              </button>
-              <button class="button button-secondary" id="toggleServiceSounds" type="button" hidden>Ativar sons de serviço</button>
-              <button class="button button-secondary" id="testServiceSounds" type="button" hidden>Testar sons</button>
-            </div>
             <div class="card team-card">
               <div class="attendance-section-title"><h3>Fila atual <span class="attendance-count" id="attendanceQueueCount">0</span></h3><small>Ordem de chegada</small></div>
               <div class="attendance-list" id="employeeAttendanceList"></div>
@@ -1247,6 +1241,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=111"></script>
+    <script src="/app.js?v=112"></script>
   </body>
 </html>

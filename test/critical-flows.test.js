@@ -462,6 +462,14 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(payload.sound, "approved");
     assert.equal(payload.serviceId, serviceId);
 
+    assert.equal((await request(baseUrl, "/api/push/android/unsubscribe", { method: "POST", cookie: managerCookie })).response.status, 403);
+    assert.equal((await request(baseUrl, "/api/push/android/unsubscribe", { method: "POST", cookie: androidCookie })).response.status, 200);
+    assert.equal((await serviceAction("resume", mechanicCookie)).response.status, 200);
+    assert.equal((await serviceAction("pause-approval", mechanicCookie)).response.status, 200);
+    assert.equal((await serviceAction("approve", managerCookie)).body.notificationSent, false);
+    assert.equal(delivery.mock.calls.length, 1);
+    assert.equal((await subscribe(androidCookie, registrationToken)).response.status, 200);
+
     assert.equal((await request(baseUrl, "/api/auth/logout", { method: "POST", cookie: androidCookie })).response.status, 200);
     assert.equal((await serviceAction("resume", mechanicCookie)).response.status, 200);
     assert.equal((await serviceAction("pause-approval", mechanicCookie)).response.status, 200);

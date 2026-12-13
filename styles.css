@@ -3357,6 +3357,8 @@ input[type="file"]::file-selector-button:hover {
 .workshop-ui .button-primary { background: linear-gradient(110deg, #347eef, #2357d7); color: #fff; }
 .workshop-ui :is(.button-secondary, .mobile-menu) { background: var(--garage-panel); border-color: var(--garage-line); color: var(--garage-blue); }
 .workshop-ui .topbar-actions .garage-icon-button { flex-shrink: 0; }
+.workshop-ui .notification-bell svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.workshop-ui .notification-bell.is-active .bell-body { fill: currentColor; }
 .workshop-ui :is(.attendance-hero, .welcome-banner) {
   border: 1px solid #3c68b4;
   border-radius: 22px;
