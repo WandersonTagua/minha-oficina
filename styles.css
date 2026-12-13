@@ -3005,11 +3005,16 @@ input[type="file"]::file-selector-button:hover {
   background-color: transparent;
 }
 
-:is(.garage-ui, .workshop-ui) :is(.profile-summary-grid span, .location-config, .playlist-item, .service-update-item) {
+:is(.garage-ui, .workshop-ui) :is(.profile-summary-grid span, .location-config, .playlist-item, .service-update-item, .empty-state, .mechanic-tools-panel, .modal-header, .photo-picker) {
   background: var(--garage-bg);
   border-color: var(--garage-line);
   color: var(--garage-text);
   box-shadow: none;
+}
+
+:is(.garage-ui, .workshop-ui) .mechanic-tools-count {
+  color: var(--garage-blue);
+  background: var(--garage-line);
 }
 
 :is(.garage-ui, .workshop-ui) :is(.icon-button, .card-menu-button, .card-action) {
@@ -3337,6 +3342,9 @@ input[type="file"]::file-selector-button:hover {
   box-shadow: none;
 }
 .workshop-ui .service-item { background: var(--garage-bg); }
+.workshop-ui .team-row { grid-template-columns: auto minmax(0, 1fr); }
+.workshop-ui .team-row > :is(.playlist-type, .client-office-actions) { grid-column: 2; justify-self: start; }
+.workshop-ui .team-row > div { min-width: 0; }
 .workshop-ui .client-office-details span:not(.subscription-warning) {
   background: var(--garage-bg);
   color: var(--garage-muted);
@@ -3359,6 +3367,31 @@ input[type="file"]::file-selector-button:hover {
 .workshop-ui :is(.attendance-hero, .welcome-banner) :is(h2, .eyebrow) { color: #fff; }
 .workshop-ui :is(.attendance-hero, .welcome-banner) p { color: #cfdbf3; }
 .workshop-ui .attendance-mobile { max-width: 720px; }
+.workshop-mechanic #attendanceSection .attendance-mobile { max-width: 520px; display: grid; gap: 14px; }
+.workshop-mechanic #attendanceSection .attendance-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; }
+.workshop-mechanic #attendanceSection .attendance-hero.is-present { border-color: #18836c; background: linear-gradient(125deg, #12433f, #142747 75%); }
+.workshop-mechanic #attendanceSection .eyebrow-light { display: inline-block; padding: 5px 10px; border-radius: 20px; background: #6ca7ff2b; color: #cfe2ff; }
+.workshop-mechanic #attendanceSection .is-present .eyebrow-light { background: #1da78142; color: #8ce7c5; }
+.workshop-mechanic #attendanceSection .attendance-hero-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.workshop-mechanic #attendanceSection .attendance-button { margin: 0; }
+.workshop-mechanic #attendanceSection .is-present #checkInButton { width: auto; color: #ffd6df; border-color: #8a4965; background: #63283e80; }
+.workshop-mechanic #attendanceReady { color: #84e8c5; font-size: 11px; font-weight: 700; }
+.workshop-mechanic #attendanceSection .attendance-preferences { display: flex; gap: 8px; margin: 0; }
+.workshop-mechanic #attendanceSection .attendance-preferences button:not([hidden]) { flex: 1 1 135px; width: auto; min-width: 0; margin: 0; }
+.workshop-mechanic #attendanceSection .attendance-section-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.workshop-mechanic #attendanceSection .attendance-section-title h3 { margin: 0; }
+.workshop-mechanic #attendanceSection .attendance-section-title small { color: var(--garage-muted); font-size: 10px; }
+.workshop-mechanic #attendanceSection .attendance-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; margin-left: 5px; border-radius: 50%; background: #253b62; color: #9bc4ff; font-size: 10px; }
+.workshop-mechanic #attendanceSection .attendance-count-gold { background: #55421e; color: #ffca62; }
+.workshop-mechanic #attendanceSection .attendance-row { grid-template-columns: auto minmax(0, 1fr) auto; background: var(--garage-bg); }
+.workshop-mechanic #attendanceSection .attendance-row.is-mine { border-color: #426bb4; background: #172748; }
+.workshop-mechanic #attendanceSection .attendance-position { width: 30px; height: 30px; border-radius: 9px; color: #c9d9f6; background: #283a56; }
+.workshop-mechanic #attendanceSection .is-mine .attendance-position { background: #347eef; color: #fff; }
+.workshop-mechanic #attendanceSection .attendance-next { color: #80e5c5; background: #166d563b; border-radius: 20px; padding: 4px 7px; font-size: 10px; }
+.workshop-mechanic #attendanceSection .service-pending-card { border-color: #8a692f; background: var(--garage-bg); }
+.workshop-mechanic #attendanceSection .employee-service-accept > summary { display: flex; width: 100%; margin-top: 12px; background: #ffa500; color: #211703; cursor: pointer; list-style: none; }
+.workshop-mechanic #attendanceSection .employee-service-accept > summary::-webkit-details-marker { display: none; }
+.workshop-mechanic #attendanceSection .employee-service-accept[open] > summary { background: var(--garage-panel); border-color: var(--garage-line); color: var(--garage-blue); }
 .workshop-ui :focus-visible { outline: 2px solid var(--garage-blue); outline-offset: 2px; }
 @media (max-width: 1023px) {
   .workshop-ui.workshop-mechanic .main-content { padding-bottom: calc(77px + env(safe-area-inset-bottom)); }

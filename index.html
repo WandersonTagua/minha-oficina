@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=107" />
+    <link rel="stylesheet" href="/styles.css?v=108" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -660,14 +660,15 @@
             </div>
 
             <div class="security-grid">
-              <form class="profile-form card" id="changePasswordForm">
+              <form class="profile-form card is-collapsed" id="changePasswordForm">
                 <div class="tv-form-header">
                   <div>
                     <h3>Alterar minha senha</h3>
                     <p>Use pelo menos 8 caracteres e não compartilhe sua senha.</p>
                   </div>
+                  <button class="button button-secondary" id="togglePasswordForm" type="button" aria-expanded="false" aria-controls="passwordFields">Alterar senha</button>
                 </div>
-                <div class="form-grid">
+                <div class="form-grid" id="passwordFields">
                   <label class="field field-wide">
                     <span>Senha atual</span>
                     <input id="currentPassword" type="password" autocomplete="current-password" required />
@@ -687,7 +688,7 @@
                 </div>
               </form>
 
-              <article class="profile-form card" id="accountEmailCard">
+              <article class="profile-form card" id="accountEmailCard" hidden>
                 <h3>Confirmar meu e-mail</h3>
                 <p>Confirme o e-mail da conta para poder recuperar sua senha.</p>
                 <button class="button button-secondary" id="verifyExistingEmail" type="button">Enviar confirmação</button>
@@ -702,14 +703,14 @@
               <article class="profile-form card" id="backupCard">
                 <div class="tv-form-header">
                   <div>
-                    <h3>Cópia de segurança manual</h3>
+                    <h3>Exportar dados e fazer backup</h3>
                     <p id="backupDescription">Baixe uma cópia dos dados para guardar em um local seguro.</p>
                   </div>
                 </div>
-                <p class="security-note">O arquivo contém dados operacionais e credenciais protegidas. Guarde-o com cuidado e não envie por aplicativos de mensagem.</p>
+                <p class="security-note">O arquivo JSON inclui dados e fotos dos serviços para consulta ou migração. Ele contém informações pessoais, mas não inclui senhas. Guarde-o em local seguro.</p>
                 <div class="form-footer">
                   <span id="backupSavedMessage"></span>
-                  <button class="button button-secondary" id="downloadBackupButton" type="button">Baixar cópia de segurança</button>
+                  <button class="button button-secondary" id="downloadBackupButton" type="button">Exportar dados (JSON)</button>
                 </div>
               </article>
 
@@ -843,37 +844,31 @@
         <section class="page-section" id="attendanceSection">
           <div class="attendance-mobile">
             <div class="attendance-hero">
-              <div>
-                <span class="eyebrow eyebrow-light">INÍCIO DO EXPEDIENTE</span>
+              <div class="attendance-hero-copy">
+                <span class="eyebrow eyebrow-light" id="attendanceBadge">FORA DE EXPEDIENTE</span>
                 <h2>Olá, <span id="attendanceMechanicName">mecânico</span></h2>
-                <p>Marque sua chegada para entrar automaticamente na fila da oficina.</p>
+                <p id="attendanceStatusText">Marque sua chegada para entrar automaticamente na fila de atendimento.</p>
               </div>
               <span class="brand-mark attendance-hero-symbol"><img src="/icon-192.png?v=46" alt="" /></span>
+              <div class="attendance-hero-actions">
+                <span id="attendanceReady" hidden>✓ Pronto para receber ordens</span>
+                <button class="button button-primary attendance-button" id="checkInButton" type="button">Marcar presença</button>
+                <button class="button button-secondary attendance-button" id="checkOutButton" type="button" hidden>Sair da fila</button>
+              </div>
             </div>
-            <div class="card team-card attendance-control-card">
-              <span class="eyebrow">CONTROLE DE PRESENÇA</span>
-              <h3>Começar atendimento</h3>
-              <p id="attendanceStatusText">Entre na fila quando chegar à oficina.</p>
-              <button class="button button-primary attendance-button" id="checkInButton" type="button">
-                Marcar presença
-              </button>
-              <button class="button button-secondary attendance-button" id="checkOutButton" type="button" hidden>
-                Sair da fila
-              </button>
+            <div class="attendance-preferences service-sound-actions">
               <button class="button button-secondary attendance-button" id="enableNotificationsButton" type="button" hidden>
                 Ativar notificações
               </button>
+              <button class="button button-secondary" id="toggleServiceSounds" type="button" hidden>Ativar sons de serviço</button>
+              <button class="button button-secondary" id="testServiceSounds" type="button" hidden>Testar sons</button>
             </div>
             <div class="card team-card">
-              <h3>Fila atual</h3>
+              <div class="attendance-section-title"><h3>Fila atual <span class="attendance-count" id="attendanceQueueCount">0</span></h3><small>Ordem de chegada</small></div>
               <div class="attendance-list" id="employeeAttendanceList"></div>
             </div>
             <div class="card team-card service-inbox-card">
-              <h3>Serviços recebidos</h3>
-              <div class="service-sound-actions">
-                <button class="button button-secondary" id="toggleServiceSounds" type="button" hidden>Ativar sons de serviço</button>
-                <button class="button button-secondary" id="testServiceSounds" type="button" hidden>Testar sons</button>
-              </div>
+              <div class="attendance-section-title"><h3>Serviços recebidos <span class="attendance-count attendance-count-gold" id="employeeServiceCount">0</span></h3></div>
               <div class="service-list" id="employeeServicesList"></div>
             </div>
           </div>
@@ -1248,6 +1243,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=109"></script>
+    <script src="/app.js?v=110"></script>
   </body>
 </html>

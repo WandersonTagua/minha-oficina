@@ -692,6 +692,11 @@ function showOwnerSetup(enabled) {
 
 function applyAuthenticatedUser(user) {
   state.user = user;
+  elements.changePasswordForm.reset();
+  elements.changePasswordForm.classList.add("is-collapsed");
+  const passwordToggle = document.getElementById("togglePasswordForm");
+  passwordToggle.setAttribute("aria-expanded", "false");
+  passwordToggle.textContent = "Alterar senha";
   state.serviceSoundsEnabled = user.role === "employee" && loadServiceSoundPreference(user.id);
   updateServiceSoundButtons();
   document.getElementById("accountEmailCard").hidden = Boolean(user.emailVerified);
@@ -1846,21 +1851,24 @@ function editTeamMember(user) {
 function renderAttendanceList(container) {
   const queue = state.attendance.queue || [];
   if (!queue.length) {
-    container.replaceChildren(createElement("p", "tool-card-subtitle", "Ninguém marcou presença ainda."));
+    container.replaceChildren(createElement("p", "tool-card-subtitle", container === elements.employeeAttendanceList ? "Ninguém marcou presença ainda. Ao marcar chegada, sua posição aparece aqui." : "Ninguém marcou presença ainda."));
     return;
   }
   container.replaceChildren(
     ...queue.map((entry, index) => {
       const row = createElement("div", "attendance-row");
-      row.append(createElement("span", "attendance-position", String(index + 1)));
+      const isMine = entry.userId === state.user?.id;
+      row.classList.toggle("is-mine", isMine && container === elements.employeeAttendanceList);
+      row.append(createElement("span", "attendance-position", `${index + 1}º`));
       const info = document.createElement("div");
-      info.append(createElement("strong", "", entry.name));
+      info.append(createElement("strong", "", `${entry.name}${isMine && container === elements.employeeAttendanceList ? " (Você)" : ""}`));
       const arrivedAt = entry.arrivedAt || entry.checkedInAt;
       const returnedText = entry.lastReturnedAt
         ? ` · Retornou à fila ${new Date(entry.lastReturnedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
         : "";
       info.append(createElement("small", "", `Chegou às ${new Date(arrivedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}${returnedText}`));
       row.append(info);
+      if (container === elements.employeeAttendanceList && isMine && index === 0) row.append(createElement("span", "attendance-next", "Na vez"));
       return row;
     }),
   );
@@ -1870,9 +1878,17 @@ function renderAttendance() {
   renderAttendanceList(elements.managerAttendanceList);
   renderAttendanceList(elements.employeeAttendanceList);
   const mine = state.attendance.mine;
+  const queue = state.attendance.queue || [];
+  const position = queue.findIndex((entry) => entry.userId === state.user?.id);
+  const arrivedAt = mine?.arrivedAt || mine?.checkedInAt;
+  const time = arrivedAt ? new Date(arrivedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+  document.getElementById("attendanceQueueCount").textContent = String(queue.length);
+  document.getElementById("attendanceBadge").textContent = mine ? "EM EXPEDIENTE" : "FORA DE EXPEDIENTE";
+  document.getElementById("attendanceReady").hidden = !mine;
+  document.querySelector("#attendanceSection .attendance-hero").classList.toggle("is-present", Boolean(mine));
   elements.attendanceStatusText.textContent = mine
-    ? "Você está presente e já entrou na fila da oficina."
-    : "Marque presença para entrar automaticamente na fila.";
+    ? `${time ? `Check-in às ${time}. ` : ""}${position >= 0 ? `Você é o ${position + 1}º na fila da oficina.` : "Você está presente na oficina."}`
+    : "Marque sua chegada para entrar automaticamente na fila de atendimento.";
   elements.checkInButton.textContent = mine ? "Encerrar expediente" : "Marcar presença";
   elements.checkInButton.classList.toggle("button-primary", !mine);
   elements.checkInButton.classList.toggle("button-secondary", Boolean(mine));
@@ -2408,7 +2424,15 @@ function createPendingServiceCard(service) {
     resetAutonomousServiceForm();
     document.getElementById("openAutonomousService").focus();
   });
-  card.append(form);
+  if (service && state.user?.role === "employee") {
+    const details = document.createElement("details");
+    details.className = "employee-service-accept";
+    const summary = createElement("summary", "button", "Iniciar atendimento agora");
+    details.append(summary, form);
+    card.append(details);
+  } else {
+    card.append(form);
+  }
   return card;
 }
 
@@ -2739,6 +2763,7 @@ function renderEmployeeServices({ replaceServiceId, preserveFinishForm = false }
   if (!list) return;
   const services = state.services.mine || [];
   if (autonomous) document.querySelector("#garageServiceCount").textContent = String(services.length);
+  else if (state.user?.role === "employee") document.getElementById("employeeServiceCount").textContent = String(services.length);
   const cards = new Map([...list.children].filter((node) => node.dataset.serviceId).map((node) => [node.dataset.serviceId, node]));
   list.querySelector(":scope > .tool-card-subtitle")?.remove();
   for (const service of [...services].reverse()) {
@@ -2756,6 +2781,8 @@ function renderEmployeeServices({ replaceServiceId, preserveFinishForm = false }
     }
     if (current && service.id !== replaceServiceId && serviceCardSnapshots.get(current) === snapshot) continue;
     const card = service.status === "pending" ? createPendingServiceCard(service) : createRunningServiceCard(service);
+    const acceptDetails = card.querySelector(".employee-service-accept");
+    if (acceptDetails) acceptDetails.open = Boolean(current?.querySelector(".employee-service-accept[open]"));
     const details = card.querySelector(".garage-running-details");
     if (details) details.open = Boolean(current?.querySelector(".garage-running-details[open]"));
     if (preserveFinishForm && service.id === replaceServiceId) {
@@ -5005,6 +5032,15 @@ elements.toolForm.addEventListener("submit", submitTool);
 elements.profileForm.addEventListener("submit", submitProfile);
 elements.profileWorkshopLogo.addEventListener("change", previewWorkshopLogo);
 elements.profileWorkshopLogoRemove.addEventListener("click", toggleWorkshopLogoRemoval);
+document.getElementById("togglePasswordForm").addEventListener("click", (event) => {
+  const expanded = elements.changePasswordForm.classList.toggle("is-collapsed") === false;
+  event.currentTarget.setAttribute("aria-expanded", String(expanded));
+  event.currentTarget.textContent = expanded ? "Fechar" : "Alterar senha";
+  if (!expanded) {
+    elements.changePasswordForm.reset();
+    elements.passwordSavedMessage.textContent = "";
+  }
+});
 elements.changePasswordForm.addEventListener("submit", submitChangePassword);
 elements.downloadBackupButton.addEventListener("click", downloadBackup);
 elements.tvForm.addEventListener("submit", submitTvPanel);

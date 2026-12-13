@@ -3226,10 +3226,12 @@ async function handleApi(request, response, pathname) {
     });
     await writeStore(context.store);
     const date = new Date().toISOString().slice(0, 10);
+    const backup = organizationExport(context.store, organization.id);
+    if (postgresStorage) backup.data.services = await postgresStorage.hydrateServicePhotos(backup.data.services);
     sendJsonDownload(
       response,
       `minha-oficina-dados-${organization.slug}-${date}.json`,
-      organizationExport(context.store, organization.id),
+      backup,
     );
     return;
   }
