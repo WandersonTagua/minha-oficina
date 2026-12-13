@@ -714,6 +714,7 @@ function applyAuthenticatedUser(user) {
   elements.accountAvatar.textContent = user.name?.charAt(0).toLocaleUpperCase("pt-BR") || "M";
   document.body.classList.toggle("garage-ui", user.role === "autonomous");
   document.body.classList.toggle("workshop-ui", user.role !== "autonomous");
+  document.body.classList.toggle("owner-ui", user.role === "owner");
   document.body.classList.toggle("workshop-mechanic", user.role === "employee");
   let dayMode = false;
   try {
@@ -1586,14 +1587,27 @@ function renderTeam() {
   if (!elements.teamList) return;
   updateTeamLayout();
   if (state.user?.role === "owner") {
+    const uniqueOffices = [...new Map(state.team.map((user) => [user.organizationId || user.id, user])).values()];
+    document.getElementById("ownerActiveCount").textContent = String(uniqueOffices.filter((user) => user.organizationSubscription?.status === "active").length);
+    document.getElementById("ownerExpiringCount").textContent = String(uniqueOffices.filter((user) => user.organizationSubscription?.expiringSoon).length);
+    document.getElementById("ownerOfficeCount").textContent = String(uniqueOffices.length);
+    const query = document.getElementById("ownerClientSearch").value.trim().toLocaleLowerCase("pt-BR");
+    const selected = document.querySelector('[data-owner-filter][aria-pressed="true"]')?.dataset.ownerFilter || "all";
+    const matches = (user) => {
+      const status = user.organizationSubscription?.status;
+      const fields = [user.name, user.email, user.organizationName, user.organizationLegalName, user.organizationCnpj, user.organizationCity];
+      return (!query || fields.some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(query))) &&
+        (selected === "all" || (selected === "active" ? status === "active" : status === "blocked"));
+    };
     const pendingCards = (state.registrationInvites || [])
-      .filter((invite) => invite.status === "submitted")
+      .filter((invite) => invite.status === "submitted" && selected === "all" && (!query || Object.values(invite.submission || {}).some((value) => typeof value === "string" && value.toLocaleLowerCase("pt-BR").includes(query))))
       .map(createPendingInviteCard);
-    const clientCards = state.team.map(createOwnerClientCard);
+    const clientCards = state.team.filter(matches).map(createOwnerClientCard);
     const cards = [...pendingCards, ...clientCards];
+    elements.teamListTitle.textContent = `Gestores cadastrados (${clientCards.length})`;
     elements.teamList.replaceChildren(...(cards.length
       ? cards
-      : [createElement("p", "tool-card-subtitle", "Nenhuma oficina cadastrada ainda.")]));
+      : [createElement("p", "tool-card-subtitle", query || selected !== "all" ? "Nenhuma oficina encontrada para esses filtros." : "Nenhuma oficina cadastrada ainda.")]));
     return;
   }
   if (!state.team.length) {
@@ -1676,6 +1690,7 @@ function updateTeamLayout() {
   const isOwner = role === "owner";
   if (!isOwner) state.teamMode = "list";
   const isCreateMode = isOwner && state.teamMode === "create";
+  document.getElementById("ownerDashboard").hidden = !isOwner || isCreateMode;
   elements.teamForm.hidden = isOwner ? !isCreateMode : false;
   elements.ownerInviteBox.hidden = !isCreateMode;
   elements.ownerInviteBox.classList.toggle("is-active", isCreateMode);
@@ -5053,6 +5068,14 @@ elements.downloadBackupButton.addEventListener("click", downloadBackup);
 elements.tvForm.addEventListener("submit", submitTvPanel);
 elements.teamForm.addEventListener("submit", submitTeam);
 elements.teamFormToggleButton.addEventListener("click", toggleTeamForm);
+document.getElementById("ownerClientSearch").addEventListener("input", renderTeam);
+document.querySelectorAll("[data-owner-filter]").forEach((button) => button.addEventListener("click", () => {
+  document.querySelectorAll("[data-owner-filter]").forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+  renderTeam();
+}));
+document.getElementById("ownerNewManager").addEventListener("click", () => {
+  document.querySelector('[data-section="team"][data-team-mode="create"]').click();
+});
 elements.dispatchServiceForm.addEventListener("submit", submitDispatchService);
 const plateSearchPager = createServiceRecordsPager(elements.plateSearchResults, elements.plateSearchInput, renderPlateRecords, true);
 const serviceHistoryPager = createServiceRecordsPager(elements.serviceHistoryList,

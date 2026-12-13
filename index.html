@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=110" />
+    <link rel="stylesheet" href="/styles.css?v=111" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -737,6 +737,17 @@
 
         <section class="page-section" id="teamSection">
           <div class="profile-layout">
+            <div id="ownerDashboard" class="owner-dashboard" hidden>
+              <div class="owner-stat-grid">
+                <div class="owner-stat"><span>Oficinas ativas</span><strong id="ownerActiveCount">0</strong><i>✓</i></div>
+                <div class="owner-stat"><span>Assinaturas vencendo em 7 dias</span><strong id="ownerExpiringCount">0</strong><i>◷</i></div>
+                <div class="owner-stat"><span>Oficinas cadastradas</span><strong id="ownerOfficeCount">0</strong><i>▦</i></div>
+              </div>
+              <div class="owner-filters card">
+                <label class="owner-search"><span aria-hidden="true">⌕</span><input id="ownerClientSearch" type="search" placeholder="Buscar por nome do gestor, oficina, CNPJ ou cidade..." aria-label="Buscar clientes" /></label>
+                <div class="owner-filter-actions"><div class="owner-filter-group" role="group" aria-label="Filtrar oficinas por acesso"><button type="button" data-owner-filter="all" aria-pressed="true">Todos</button><button type="button" data-owner-filter="active" aria-pressed="false">Liberados</button><button type="button" data-owner-filter="blocked" aria-pressed="false">Bloqueados</button></div><button class="button button-primary" id="ownerNewManager" type="button">＋ Novo gestor</button></div>
+              </div>
+            </div>
             <div class="section-intro">
               <span class="eyebrow">GESTÃO DA OFICINA</span>
               <h2 id="teamTitle">Equipe e fila</h2>
@@ -1241,6 +1252,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=112"></script>
+    <script src="/app.js?v=113"></script>
   </body>
 </html>
