@@ -362,6 +362,7 @@ async function submitAutonomousApplication(event) {
     if (verificationRequired) {
       showInviteRegister(false);
       elements.loginEmail.value = email;
+      setLoginVerificationNotice(true);
       showToast("Abra seu e-mail e use o link de confirmação para ativar sua conta.");
       return;
     }
@@ -677,7 +678,7 @@ function showOwnerSetup(enabled) {
   document.querySelector("#loginTitle").textContent = enabled ? "Crie a conta do dono" : "Acesse sua oficina";
   document.querySelector("#loginDescription").textContent = enabled
     ? "Use o código configurado no servidor e escolha uma senha de 12 a 128 caracteres."
-    : "Entre com o acesso liberado pelo gestor.";
+    : "Entre com seu e-mail e senha para continuar.";
   document.querySelector("#loginSubmit").textContent = enabled ? "Criar conta de dono" : "Entrar na minha conta";
   for (const id of ["ownerName", "ownerKey"]) {
     const input = document.getElementById(id);
@@ -4585,9 +4586,15 @@ function rememberLoginEmail(email) {
   } catch {}
 }
 
+function setLoginVerificationNotice(visible) {
+  document.getElementById("loginVerificationNotice").hidden = !visible;
+  document.getElementById("openEmailConfirmation").hidden = !visible;
+}
+
 async function submitLogin(event) {
   event.preventDefault();
   elements.loginError.textContent = "";
+  setLoginVerificationNotice(false);
   const ownerSetup = elements.loginForm.dataset.ownerSetup === "true";
   const body = {
     email: elements.loginEmail.value,
@@ -4604,6 +4611,9 @@ async function submitLogin(event) {
     });
     rememberLoginEmail(document.getElementById("rememberLoginEmail").checked ? user.email || body.email.trim() : "");
     elements.loginForm.reset();
+    elements.loginPassword.type = "password";
+    document.getElementById("toggleLoginPassword").setAttribute("aria-label", "Mostrar senha");
+    document.getElementById("toggleLoginPassword").setAttribute("aria-pressed", "false");
     if (ownerSetup) showOwnerSetup(false);
     showAuthenticated(user);
     await resumeApp();
@@ -4613,7 +4623,8 @@ async function submitLogin(event) {
       restoreRememberedLoginEmail();
       showOwnerSetup(false);
     }
-    elements.loginError.textContent = error.message;
+    if (error.code === "email_unverified") setLoginVerificationNotice(true);
+    else elements.loginError.textContent = error.message;
   }
 }
 
@@ -5056,6 +5067,13 @@ elements.manualWorkshopLocationButton.addEventListener("click", () => {
   showManualWorkshopLocation(elements.manualWorkshopLocationFields.hidden);
 });
 elements.loginForm.addEventListener("submit", submitLogin);
+elements.loginEmail.addEventListener("input", () => setLoginVerificationNotice(false));
+document.getElementById("toggleLoginPassword").addEventListener("click", (event) => {
+  const showing = elements.loginPassword.type === "password";
+  elements.loginPassword.type = showing ? "text" : "password";
+  event.currentTarget.setAttribute("aria-label", showing ? "Ocultar senha" : "Mostrar senha");
+  event.currentTarget.setAttribute("aria-pressed", String(showing));
+});
 document.getElementById("rememberLoginEmail").addEventListener("change", (event) => {
   if (!event.currentTarget.checked) rememberLoginEmail("");
 });

@@ -3592,6 +3592,18 @@ input[type="file"]::file-selector-button:hover {
 .auth-screen .auth-form .button-primary { color: #fff; background: linear-gradient(110deg, #2866df, #2249c3); border-color: #5d8cf5; }
 .auth-screen .auth-form .button-secondary { color: #ffce75; background: #ffb74817; border-color: #bd873d; }
 .account-email-links:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.auth-screen .account-email-links { justify-content: flex-end; }
+.auth-screen .account-email-links:has(#openEmailConfirmation:not([hidden])) { justify-content: space-between; }
+.auth-screen .account-email-links #openEmailConfirmation { color: #ffc455; text-decoration: underline; }
+.auth-screen .login-verification-notice:not([hidden]) { display: grid; gap: 6px; padding: 14px; border: 1px solid #876c25; border-radius: 12px; background: #49391966; color: #f9dda0; font-size: 12px; line-height: 1.45; }
+.auth-screen .login-verification-notice strong { color: #ffcf55; }
+.auth-screen .login-password-wrap { position: relative; display: block; }
+.auth-screen .login-password-wrap input { width: 100%; padding-right: 48px; }
+.auth-screen .login-password-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 42px; height: 42px; border: 0; background: transparent; color: #a6b2c6; cursor: pointer; }
+.auth-screen .login-password-toggle svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.auth-screen .auth-login-card { background: #111d33; border-color: #253654; box-shadow: 0 22px 46px #060a1380; }
+.auth-screen .auth-login-card .auth-submit { min-height: 50px; box-shadow: 0 10px 24px #2866df55; }
+.auth-screen .auth-login-card #openAutonomousApplication { background: transparent; color: #ffc455; }
 .auth-screen .account-email-links button { color: #96bfff; min-height: 36px; }
 .account-email-dialog {
   color-scheme: dark;
