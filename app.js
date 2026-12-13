@@ -451,6 +451,15 @@ async function renderAutonomousSponsor(options, route = sponsorRoute) {
       sponsorToggle.hidden = !sponsor;
       sponsorToggle.textContent = sponsor?.visible ? "Ocultar banner" : "Exibir banner";
       sponsorToggle.dataset.visible = String(!sponsor?.visible);
+      const preview = document.getElementById("ownerSponsorPreview");
+      preview.replaceChildren();
+      if (sponsor) {
+        const media = document.createElement(sponsor.type === "video" ? "video" : "img");
+        media.src = sponsor.url;
+        if (sponsor.type === "video") { media.controls = true; media.preload = "metadata"; }
+        else media.alt = `Banner de ${sponsor.name}`;
+        preview.append(media);
+      } else preview.append(createElement("p", "", "Nenhum banner cadastrado."));
       if (options?.method === "POST") sponsorForm.reset();
       return;
     }
@@ -1534,13 +1543,14 @@ function setupRoleUi() {
   elements.teamRole.querySelector('option[value="manager"]').hidden = role !== "owner";
   elements.topbarEyebrow.textContent =
     role === "owner" ? "GESTÃO DO SITE" : isOperationalRole(role) ? "GESTÃO DA OFICINA" : "PAINEL DO MECÂNICO";
-  elements.teamFormTitle.textContent = role === "owner" ? "Cadastrar gestor" : "Cadastrar colaborador";
+  elements.teamFormTitle.textContent = role === "owner" ? "Cadastro direto de oficina e gestor" : "Cadastrar colaborador";
   elements.teamFormHelp.textContent =
     role === "owner"
       ? "Envie um convite ao cliente ou cadastre a oficina e o gestor diretamente."
       : "O colaborador usará o celular para marcar presença.";
   elements.teamSubmitButton.textContent = role === "owner" ? "Cadastrar gestor" : "Cadastrar colaborador";
   elements.teamFormToggleButton.hidden = role === "owner";
+  document.getElementById("generateManagerPassword").hidden = role !== "owner";
   setTeamFormCollapsed(role !== "owner");
   elements.teamNavLabel.textContent = role === "owner" ? "Clientes/Oficinas" : "Equipe/Fila";
   document.getElementById("profileNavLabel").textContent = isOperationalRole(role) ? "Configurações da oficina" : "Meus dados";
@@ -1792,12 +1802,16 @@ function createOwnerClientCard(user) {
   blockButton.addEventListener("click", () => updateOrganizationSubscription(user.organizationId, "block"));
   editButton.addEventListener("click", () => editTeamMember(user));
   exportButton.addEventListener("click", () => exportOrganization(user, exportButton));
-  actions.append(editButton, exportButton, planSelect, releaseButton, renewButton, blockButton);
+  const accountActions = createElement("div", "owner-action-group");
+  accountActions.append(createElement("span", "owner-action-label", "CONTA:"), editButton, exportButton, blockButton);
+  const subscriptionActions = createElement("div", "owner-action-group owner-subscription-actions");
+  subscriptionActions.append(createElement("span", "owner-action-label", "ASSINATURA:"), planSelect, releaseButton, renewButton);
+  actions.append(accountActions, subscriptionActions);
   if (subscription.canDelete) {
     const deleteButton = createElement("button", "button button-danger", "Excluir dados");
     deleteButton.type = "button";
     deleteButton.addEventListener("click", () => deleteOrganization(user));
-    actions.append(deleteButton);
+    accountActions.append(deleteButton);
   }
 
   row.append(header, details, actions);
@@ -1827,12 +1841,18 @@ async function updateTeamMember(user, changes) {
     state.team = data.users || state.team.map((item) => (item.id === user.id ? data.user : item));
     renderTeam();
     showToast("Cadastro atualizado.");
+    return true;
   } catch (error) {
     showToast(error.message);
+    return false;
   }
 }
 
 function editTeamMember(user) {
+  if (state.user?.role === "owner") {
+    openOwnerManagerEditor(user);
+    return;
+  }
   const name = window.prompt("Nome", user.name);
   if (name === null) return;
   const email = window.prompt("E-mail/login", user.email);
@@ -1858,6 +1878,53 @@ function editTeamMember(user) {
     changes.organizationName = organizationName.trim();
   }
   updateTeamMember(user, changes);
+}
+
+function openOwnerManagerEditor(user) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "account-email-dialog owner-manager-dialog";
+  dialog.setAttribute("aria-labelledby", "ownerManagerEditTitle");
+  const form = document.createElement("form");
+  const header = document.createElement("header");
+  const title = createElement("h2", "", `Editar gestor · ${user.organizationName || "Oficina"}`);
+  title.id = "ownerManagerEditTitle";
+  const close = createElement("button", "", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", "Fechar");
+  close.addEventListener("click", () => dialog.close());
+  header.append(title, close);
+  const grid = createElement("div", "form-grid");
+  const fields = [
+    ["name", "Nome do gestor", user.name, "text"], ["organizationName", "Nome da oficina", user.organizationName, "text"],
+    ["email", "E-mail de login", user.email, "email"], ["organizationPhone", "Telefone / WhatsApp", user.organizationPhone, "tel"],
+    ["organizationCity", "Cidade", user.organizationCity, "text"], ["organizationState", "UF", user.organizationState, "text"],
+    ["password", "Nova senha (opcional)", "", "password"],
+  ];
+  for (const [name, labelText, value, type] of fields) {
+    const label = createElement("label", "field", labelText);
+    const input = document.createElement("input");
+    input.name = name; input.type = type; input.value = value || "";
+    input.required = ["name", "organizationName", "email"].includes(name);
+    if (name === "password") { input.minLength = 8; input.autocomplete = "new-password"; }
+    if (name === "organizationState") input.maxLength = 2;
+    label.append(input); grid.append(label);
+  }
+  const cnpj = createElement("p", "service-meta", `CNPJ: ${formatCnpj(user.organizationCnpj) || "Não informado"}`);
+  const actions = createElement("div", "form-footer");
+  const cancel = createElement("button", "button button-secondary", "Cancelar"); cancel.type = "button";
+  cancel.addEventListener("click", () => dialog.close());
+  const save = createElement("button", "button button-primary", "Salvar alterações"); save.type = "submit";
+  actions.append(cancel, save); form.append(header, grid, cnpj, actions); dialog.append(form);
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault(); save.disabled = true;
+    const changes = Object.fromEntries(new FormData(form));
+    if (!changes.password) delete changes.password;
+    const saved = await updateTeamMember(user, changes);
+    if (saved) dialog.close(); else save.disabled = false;
+  });
+  dialog.showModal();
 }
 
 function renderAttendanceList(container) {
@@ -3705,6 +3772,17 @@ function renderApiUsage(entries) {
   const sum = (items, field = "count") => items.reduce((total, item) => total + item[field], 0);
   const outcome = (items, status) => sum(items.filter((item) => item.outcome === status));
   const geminiCalls = gemini.filter((item) => item.outcome !== "cache");
+  for (const [id, items] of [["geminiCacheMeter", gemini], ["vehicleCacheMeter", vehicles]]) {
+    const cached = outcome(items, "cache");
+    const total = sum(items);
+    const percent = total ? Math.round(cached * 100 / total) : 0;
+    const meter = document.getElementById(id);
+    const label = createElement("div", "owner-cache-label");
+    label.append(createElement("span", "", "Reaproveitamento de consultas"), createElement("strong", "", `${percent}% (${cached} de ${total})`));
+    const progress = document.createElement("progress"); progress.max = 100; progress.value = percent;
+    progress.setAttribute("aria-label", "Consultas reaproveitadas");
+    meter.replaceChildren(label, progress);
+  }
   const modelList = document.getElementById("geminiUsageModels");
   const models = [...new Set(geminiCalls.map((item) => item.model))].sort();
   modelList.replaceChildren(...models.map((model) => {
@@ -3896,6 +3974,7 @@ async function submitTeam(event) {
     });
     state.team.push(user);
     elements.teamForm.reset();
+    elements.teamPassword.type = "password";
     if (state.user.role === "owner") {
       state.teamMode = "list";
       showSection("team");
@@ -3915,6 +3994,7 @@ async function createRegistrationInvite() {
   const data = await api("/api/registration-invites", { method: "POST", body: JSON.stringify({}) });
   const link = data.link || `${window.location.origin}/cadastro/${data.invite.token}`;
   elements.generatedInviteLink.value = link;
+  document.getElementById("shareInviteLinkButton").href = `https://wa.me/?text=${encodeURIComponent(`Olá! Complete o cadastro da sua oficina neste link: ${link}`)}`;
   elements.inviteLinkBox.hidden = false;
   showToast("Link gerado. Envie para o cliente preencher o cadastro.");
 }
@@ -5068,6 +5148,12 @@ elements.downloadBackupButton.addEventListener("click", downloadBackup);
 elements.tvForm.addEventListener("submit", submitTvPanel);
 elements.teamForm.addEventListener("submit", submitTeam);
 elements.teamFormToggleButton.addEventListener("click", toggleTeamForm);
+document.getElementById("generateManagerPassword").addEventListener("click", () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  elements.teamPassword.value = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  elements.teamPassword.type = "text";
+  showToast("Senha gerada. Copie e envie ao gestor por um meio seguro.");
+});
 document.getElementById("ownerClientSearch").addEventListener("input", renderTeam);
 document.querySelectorAll("[data-owner-filter]").forEach((button) => button.addEventListener("click", () => {
   document.querySelectorAll("[data-owner-filter]").forEach((item) => item.setAttribute("aria-pressed", String(item === button)));

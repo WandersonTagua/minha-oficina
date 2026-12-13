@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=111" />
+    <link rel="stylesheet" href="/styles.css?v=112" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -644,11 +644,13 @@
             <div class="api-usage-cards" id="apiUsageResults" hidden>
               <article class="profile-form card">
                 <div class="tv-form-header"><div><h3>Gemini</h3><p>Tokens informados pelo Google na consulta OBD2.</p></div></div>
+                <div class="owner-cache-meter" id="geminiCacheMeter"></div>
                 <dl class="api-usage-metrics" id="geminiUsageMetrics"></dl>
                 <ul class="api-usage-models" id="geminiUsageModels" aria-label="Uso por modelo Gemini" hidden></ul>
               </article>
               <article class="profile-form card">
                 <div class="tv-form-header"><div><h3>APIBrasil</h3><p>Consultas de placa feitas pelo Minha Oficina.</p></div></div>
+                <div class="owner-cache-meter" id="vehicleCacheMeter"></div>
                 <dl class="api-usage-metrics" id="vehicleUsageMetrics"></dl>
                 <p class="api-usage-footnote">Consulte o <a href="https://app.apibrasil.io" target="_blank" rel="noopener">painel da APIBrasil</a> para ver o saldo e os valores cobrados.</p>
               </article>
@@ -763,13 +765,15 @@
                 <button class="button button-secondary" type="button" id="teamFormToggleButton">Adicionar</button>
               </div>
               <div class="owner-invite-box" id="ownerInviteBox" hidden>
+                <div><h3>🔗 Convite rápido por link seguro</h3><p>Autocadastro assistido para o cliente</p></div>
                 <p>Gere um link seguro e envie para o cliente preencher CNPJ, dados cadastrais, logo e aceite dos termos.</p>
                 <button class="button button-primary" id="generateInviteLinkButton" type="button">Gerar link de cadastro</button>
                 <div class="invite-link-box" id="inviteLinkBox" hidden>
                   <input id="generatedInviteLink" type="text" readonly />
                   <button class="button button-secondary" id="copyInviteLinkButton" type="button">Copiar link</button>
+                  <a class="button button-secondary" id="shareInviteLinkButton" href="#" target="_blank" rel="noopener">Enviar WhatsApp</a>
                 </div>
-                <h4>Cadastrar diretamente</h4>
+                <small>Compartilhe o link apenas com o responsável pela oficina.</small>
               </div>
 
               <div class="form-grid">
@@ -784,6 +788,7 @@
                 <label class="field">
                   <span>Senha inicial</span>
                   <input id="teamPassword" type="password" autocomplete="section-novo-colaborador new-password" minlength="8" placeholder="Mínimo de 8 caracteres" required />
+                  <button class="text-button" id="generateManagerPassword" type="button" hidden>Gerar senha</button>
                 </label>
                 <label class="field" id="teamRoleField">
                   <span>Função</span>
@@ -915,6 +920,7 @@
                 <button class="button button-primary" type="submit">Publicar banner</button>
                 <button class="button" id="toggleAutonomousSponsor" type="button" hidden></button>
               </form>
+              <div class="owner-sponsor-preview"><strong>PRÉ-VISUALIZAÇÃO NO APP (16:9)</strong><div id="ownerSponsorPreview"><p>Nenhum banner cadastrado.</p></div></div>
             </article>
             <div id="autonomousServicesPanel" hidden>
               <article class="card team-card garage-hero">
@@ -1252,6 +1258,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=113"></script>
+    <script src="/app.js?v=114"></script>
   </body>
 </html>
