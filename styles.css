@@ -2989,6 +2989,18 @@ input[type="file"]::file-selector-button:hover {
   background-color: transparent;
 }
 
+:is(.garage-ui, .workshop-ui) :is(.profile-summary-grid span, .location-config, .playlist-item, .service-update-item) {
+  background: var(--garage-bg);
+  border-color: var(--garage-line);
+  color: var(--garage-text);
+  box-shadow: none;
+}
+
+:is(.garage-ui, .workshop-ui) :is(.icon-button, .card-menu-button, .card-action) {
+  background: var(--garage-bg);
+  color: var(--garage-blue);
+}
+
 .garage-ui .app-shell { display: block; }
 .garage-ui .main-content { width: 100%; min-width: 0; padding-bottom: calc(85px + env(safe-area-inset-bottom)); }
 .garage-ui .page-section { padding-inline: clamp(16px, 4vw, 32px); }
