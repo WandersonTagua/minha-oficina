@@ -3611,6 +3611,11 @@ async function handleApi(request, response, pathname) {
     const mechanicId = sanitizeText(body.mechanicId, 80);
     const title = sanitizeText(body.title, 140);
     const notes = sanitizeText(body.notes, 500);
+    const plate = normalizePlate(body.plate);
+    if (plate && !isBrazilianPlate(plate)) {
+      sendJson(response, 400, { error: "Informe uma placa válida ou deixe o campo em branco." });
+      return;
+    }
     if (!mechanicId || title.length < 3) {
       sendJson(response, 400, { error: "Escolha o mecÃ¢nico e descreva o serviÃ§o." });
       return;
@@ -3641,6 +3646,7 @@ async function handleApi(request, response, pathname) {
       mechanicName: mechanic.name,
       title,
       notes,
+      plate,
       status: "pending",
       createdAt: new Date().toISOString(),
       timeLog: {},

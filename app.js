@@ -212,6 +212,7 @@ const elements = {
   activeServicesList: document.querySelector("#activeServicesList"),
   dispatchServiceForm: document.querySelector("#dispatchServiceForm"),
   dispatchMechanic: document.querySelector("#dispatchMechanic"),
+  dispatchPlate: document.querySelector("#dispatchPlate"),
   dispatchTitle: document.querySelector("#dispatchTitle"),
   dispatchNotes: document.querySelector("#dispatchNotes"),
   plateSearchInput: document.querySelector("#plateSearchInput"),
@@ -721,12 +722,14 @@ function applyAuthenticatedUser(user) {
     shop: user.profile?.shop || user.organizationName || "",
   };
   elements.accountName.textContent = user.name;
+  document.getElementById("managerWelcomeName").textContent = user.name?.trim().split(/\s+/)[0] || "gestor";
   document.getElementById("attendanceMechanicName").textContent = user.name?.trim().split(/\s+/)[0] || "mecânico";
   elements.accountEmail.textContent = user.email;
   elements.accountAvatar.textContent = user.name?.charAt(0).toLocaleUpperCase("pt-BR") || "M";
   document.body.classList.toggle("garage-ui", user.role === "autonomous");
   document.body.classList.toggle("workshop-ui", user.role !== "autonomous");
   document.body.classList.toggle("owner-ui", user.role === "owner");
+  document.body.classList.toggle("manager-ui", user.role === "manager");
   document.getElementById("sidebarBrandSubtitle").textContent = user.role === "owner" ? "Administração SaaS" : "Gestão de Oficina";
   document.body.classList.toggle("workshop-mechanic", user.role === "employee");
   let dayMode = false;
@@ -1478,8 +1481,18 @@ function renderTvPanel() {
   renderPlaylist();
 }
 
+function renderManagerTvPreview() {
+  document.getElementById("managerTvMechanic").textContent = elements.tvMechanic.value.trim() || "—";
+  document.getElementById("managerTvHighlight").textContent = elements.tvHighlight.value.trim();
+  document.getElementById("managerTvNotice").textContent = elements.tvNotice.value.trim() || "Sem aviso cadastrado";
+  document.getElementById("managerTvMute").textContent = elements.tvAudioMuted.checked ? "Sem som" : "Com som";
+  const count = (state.tv.playlist || []).length;
+  document.getElementById("managerTvMediaCount").textContent = `${count} mídia${count === 1 ? "" : "s"}`;
+}
+
 function renderPlaylist() {
   const items = state.tv.playlist || [];
+  renderManagerTvPreview();
   if (!items.length) {
     elements.playlistList.replaceChildren(createElement("p", "tool-card-subtitle", "Nenhum vídeo adicionado ao painel."));
     return;
@@ -2026,6 +2039,7 @@ function hasServiceDraft(card) {
 function renderAvailableMechanics() {
   if (!elements.availableMechanicsList) return;
   const queue = state.services.availableMechanics || [];
+  document.getElementById("availableMechanicsCount").textContent = String(queue.length);
   const selected = elements.dispatchMechanic.value;
   elements.dispatchMechanic.replaceChildren(new Option("Selecione pela ordem da fila", ""));
   queue.forEach((mechanic, index) => {
@@ -2048,6 +2062,7 @@ function renderAvailableMechanics() {
   elements.availableMechanicsList.replaceChildren(
     ...queue.map((mechanic, index) => {
       const row = createElement("div", "attendance-row");
+      row.classList.toggle("manager-selected", mechanic.userId === selected);
       row.append(createElement("span", "attendance-position", String(index + 1)));
       const info = document.createElement("div");
       info.append(createElement("strong", "", mechanic.name));
@@ -2063,6 +2078,16 @@ function renderAvailableMechanics() {
         ),
       );
       row.append(info);
+      if (state.user?.role === "manager") {
+        const choose = createElement("button", "button button-secondary manager-choose-mechanic", "Despachar");
+        choose.type = "button";
+        choose.addEventListener("click", () => {
+          elements.dispatchMechanic.value = mechanic.userId;
+          renderAvailableMechanics();
+          elements.dispatchTitle.focus();
+        });
+        row.append(choose);
+      }
       return row;
     }),
   );
@@ -2229,6 +2254,7 @@ function createWhatsAppShare(service, button = createElement("button", "button b
 function renderActiveServices() {
   if (!elements.activeServicesList) return;
   const services = state.services.active || [];
+  document.getElementById("activeServicesCount").textContent = String(services.length);
   if (!services.length) {
     elements.activeServicesList.replaceChildren(
       createElement("p", "tool-card-subtitle", "Nenhum serviço em execução no momento."),
@@ -2484,6 +2510,7 @@ function createPendingServiceCard(service) {
     <p class="service-submit-status" data-service-submit-status role="status" hidden></p>
   `;
   addAndroidWebCamera(form);
+  if (service?.plate) form.elements.plate.value = service.plate;
   const submitStatus = form.querySelector("[data-service-submit-status]");
   form.addEventListener("invalid", (event) => {
     const label = event.target.closest(".field")?.querySelector("span");
@@ -4213,6 +4240,7 @@ async function submitDispatchService(event) {
   }
   const title = elements.dispatchTitle.value;
   const notes = elements.dispatchNotes.value;
+  const plate = elements.dispatchPlate.value;
   const button = event.submitter;
   if (button) button.disabled = true;
   try {
@@ -4220,12 +4248,13 @@ async function submitDispatchService(event) {
       method: "POST",
       body: JSON.stringify({
         mechanicId,
+        plate: plate.trim(),
         title: title.trim(),
         notes: notes.trim(),
       }),
     });
     setServicesFromPayload(services);
-    if (elements.dispatchMechanic.value === mechanicId && elements.dispatchTitle.value === title && elements.dispatchNotes.value === notes) {
+    if (elements.dispatchMechanic.value === mechanicId && elements.dispatchPlate.value === plate && elements.dispatchTitle.value === title && elements.dispatchNotes.value === notes) {
       elements.dispatchServiceForm.reset();
     }
     renderServices();
@@ -5156,6 +5185,11 @@ document.getElementById("togglePasswordForm").addEventListener("click", (event) 
 elements.changePasswordForm.addEventListener("submit", submitChangePassword);
 elements.downloadBackupButton.addEventListener("click", downloadBackup);
 elements.tvForm.addEventListener("submit", submitTvPanel);
+for (const input of [elements.tvMechanic, elements.tvNotice, elements.tvHighlight, elements.tvAudioMuted]) {
+  input.addEventListener("input", renderManagerTvPreview);
+  input.addEventListener("change", renderManagerTvPreview);
+}
+elements.dispatchMechanic.addEventListener("change", renderAvailableMechanics);
 elements.teamForm.addEventListener("submit", submitTeam);
 elements.teamFormToggleButton.addEventListener("click", toggleTeamForm);
 document.getElementById("generateManagerPassword").addEventListener("click", () => {

@@ -3484,6 +3484,67 @@ input[type="file"]::file-selector-button:hover {
 .workshop-ui :is(.attendance-hero, .welcome-banner) :is(h2, .eyebrow) { color: #fff; }
 .workshop-ui :is(.attendance-hero, .welcome-banner) p { color: #cfdbf3; }
 .workshop-ui .attendance-mobile { max-width: 720px; }
+#managerTvPreview { display: none; }
+.manager-ui .profile-layout { max-width: 1120px; }
+.manager-ui #homeSection .profile-layout { margin-top: 0; }
+.manager-ui #homeSection .welcome-banner { min-height: 52px; margin: 0 0 16px; padding: 9px 16px; border-radius: 12px; justify-content: flex-end; gap: 12px; }
+.manager-ui #homeSection .welcome-banner > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; order: 1; margin-right: auto; }
+.manager-ui #homeSection .welcome-banner h2 { margin: 0; font-size: 13px; }
+.manager-ui #homeSection .welcome-banner p { font-size: 11px; }
+.manager-ui #homeSection .banner-symbol { width: 32px; height: 32px; padding: 0; order: 0; }
+.manager-ui #homeSection .dispatch-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; }
+.manager-ui #homeSection .dispatch-card { grid-column: span 6; padding: 16px; }
+.manager-ui #homeSection .dispatch-form-card { grid-column: span 7; order: 3; }
+.manager-ui #homeSection .dispatch-search-card { grid-column: span 5; order: 4; }
+.manager-ui #homeSection .dispatch-card-header { margin-bottom: 12px; }
+.manager-ui #homeSection .stat-icon { width: 34px; height: 34px; }
+.manager-ui #homeSection .dispatch-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.manager-ui #homeSection .dispatch-form > .field:nth-of-type(3), .manager-ui #homeSection .dispatch-form > .field-wide { grid-column: 1 / -1; }
+.manager-ui #homeSection .attendance-row { grid-template-columns: auto minmax(0, 1fr) auto; background: var(--garage-bg); }
+.manager-ui #homeSection .attendance-row.manager-selected { border-color: var(--garage-blue); background: #2854a32a; }
+.manager-ui #homeSection .attendance-position { width: 27px; height: 27px; font-size: 11px; }
+.manager-ui #homeSection .manager-choose-mechanic { min-height: 30px; padding: 5px 9px; font-size: 10px; }
+.manager-count { display: inline-grid; place-items: center; min-width: 23px; height: 23px; margin-left: 4px; border-radius: 50%; background: #256f5c45; color: #70e4bd; font-size: 10px; }
+.manager-ui #inventorySection .welcome-banner { min-height: 95px; margin-bottom: 0; padding: 18px 22px; border: 1px solid var(--garage-line); background: var(--garage-panel); box-shadow: none; }
+.manager-ui #inventorySection .welcome-banner h2 { font-size: 17px; }
+.manager-ui #inventorySection .welcome-banner p { color: var(--garage-muted); }
+.manager-ui #inventorySection .welcome-banner .eyebrow { color: var(--garage-blue); }
+.manager-ui #inventorySection .stats-grid { margin-top: 16px; }
+.manager-ui #inventorySection .content-heading { margin-top: 20px; padding: 18px 20px; border: 1px solid var(--garage-line); border-radius: 16px 16px 0 0; background: var(--garage-panel); }
+.manager-ui #inventorySection .empty-state { min-height: 195px; margin-top: -1px; }
+.manager-ui #inventorySection .empty-illustration { display: none; }
+.manager-ui #profileSection .section-intro, .manager-ui #tvSection .section-intro:not(.compact), .manager-ui #securitySection .section-intro { display: none; }
+.manager-ui #profileForm { padding: 24px; }
+.manager-ui #profileWorkshopLogoField { min-height: 150px; padding-bottom: 20px; border-bottom: 1px solid var(--garage-line); }
+.manager-ui #workshopLocationField { padding-top: 12px; }
+.manager-ui #tvSection .profile-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 18px; align-items: start; }
+.manager-ui #managerTvPreview { display: block; padding: 16px; }
+.manager-tv-preview-heading { display: flex; justify-content: space-between; gap: 10px; color: var(--garage-muted); font-size: 10px; }
+.manager-tv-preview-heading span { color: #6ee4bd; }
+.manager-tv-screen { overflow: hidden; margin-top: 14px; border: 1px solid #405679; border-radius: 12px; background: linear-gradient(135deg, #122344, #17234c); color: #fff; }
+.manager-tv-screen-header { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid #405679; font-size: 11px; }
+.manager-tv-screen-header img { width: 28px; height: 28px; object-fit: contain; }
+.manager-tv-screen-header span { margin-left: auto; max-width: 55%; overflow: hidden; padding: 5px 8px; border-radius: 10px; background: #ffa500; color: #111; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; }
+.manager-tv-screen-header span:empty { display: none; }
+.manager-tv-screen-body { min-height: 110px; display: grid; align-content: center; gap: 5px; position: relative; padding: 15px; }
+.manager-tv-screen-body small { color: #ffca55; font-size: 9px; font-weight: 800; }
+.manager-tv-screen-body span { position: absolute; right: 12px; color: #c1cee3; font-size: 10px; }
+.manager-tv-screen-notice { padding: 9px 12px; background: #ffa500; color: #16130b; font-size: 10px; font-weight: 700; overflow-wrap: anywhere; }
+.manager-tv-preview > p { color: var(--garage-muted); font-size: 11px; line-height: 1.5; }
+.manager-ui #teamSection .team-panels { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.manager-ui #teamSection .team-row, .manager-ui #teamSection .attendance-row { background: var(--garage-bg); }
+.manager-ui .owner-credentials { display: grid; padding: 20px 22px; border: 1px solid var(--garage-line); border-radius: 18px; background: var(--garage-panel); }
+.manager-ui .owner-credentials-heading { display: block; padding-bottom: 16px; border-bottom: 1px solid var(--garage-line); }
+.manager-ui .owner-credentials-heading h3 { margin: 8px 0 3px; }
+.manager-ui .owner-credentials-heading p { margin: 0; color: var(--garage-muted); font-size: 12px; }
+.manager-ui .owner-credentials .profile-form:not([hidden]) { padding: 18px 0; border: 0; border-radius: 0; background: transparent; }
+.manager-ui #accountEmailCard:not([hidden]) { border-top: 1px solid var(--garage-line); }
+@media (max-width: 850px) {
+  .manager-ui #homeSection .dispatch-form { grid-template-columns: 1fr; }
+  .manager-ui #homeSection .dispatch-form > .field { grid-column: 1 / -1; }
+  .manager-ui #homeSection .dispatch-card, .manager-ui #homeSection .dispatch-form-card, .manager-ui #homeSection .dispatch-search-card { grid-column: 1 / -1; }
+  .manager-ui #tvSection .profile-layout, .manager-ui #teamSection .team-panels { grid-template-columns: 1fr; }
+}
 .workshop-mechanic #attendanceSection .attendance-mobile { max-width: 520px; display: grid; gap: 14px; }
 .workshop-mechanic #attendanceSection .attendance-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; }
 .workshop-mechanic #attendanceSection .attendance-hero.is-present { border-color: #18836c; background: linear-gradient(125deg, #12433f, #142747 75%); }

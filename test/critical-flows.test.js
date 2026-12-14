@@ -351,13 +351,21 @@ test("fluxos críticos da oficina", async (context) => {
 
   let serviceId = "";
   await context.test("gestor despacha e mecânico aceita o serviço", async () => {
+    const invalidPlate = await request(baseUrl, "/api/services", {
+      method: "POST", cookie: managerCookie,
+      body: { mechanicId, title: "Diagnóstico eletrônico", plate: "ABC" },
+    });
+    assert.equal(invalidPlate.response.status, 400);
     const dispatched = await request(baseUrl, "/api/services", {
       method: "POST",
       cookie: managerCookie,
-      body: { mechanicId, title: "Diagnóstico eletrônico", notes: "Verificar luz da injeção" },
+      body: { mechanicId, title: "Diagnóstico eletrônico", notes: "Verificar luz da injeção", plate: "abc-1234" },
     });
     assert.equal(dispatched.response.status, 201, JSON.stringify(dispatched.body));
     serviceId = dispatched.body.active[0].id;
+    assert.equal(dispatched.body.active[0].plate, "ABC1234");
+    const mechanicView = await request(baseUrl, "/api/services", { cookie: mechanicCookie });
+    assert.equal(mechanicView.body.mine.find((item) => item.id === serviceId).plate, "ABC1234");
 
     const incomplete = await request(baseUrl, `/api/services/${serviceId}/accept`, {
       method: "POST",
