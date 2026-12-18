@@ -3218,7 +3218,6 @@ let salesSearch;
 
 const ticketDialog = document.getElementById("salesTicketDialog");
 const ticketButton = document.getElementById("garageSalesTicketButton");
-const ticketPageSize = 5;
 const ticketUnits = {
   day: ["dia", "dias"],
   service: ["serviço", "serviços"],
@@ -3226,55 +3225,16 @@ const ticketUnits = {
   month: ["mês", "meses"],
 };
 let ticketReport;
-let ticketChart;
 
 function resetSalesTickets() {
-  ticketReport = ticketChart = null;
+  ticketReport = null;
   ticketDialog.close();
   ticketButton.disabled = true;
   document.getElementById("garageSalesTicket").textContent = "—";
   document.getElementById("garageSalesCount").textContent = "";
-  document.getElementById("ticketChart").replaceChildren();
-  for (const id of ["ticketAverage", "ticketFormula", "salesTicketPeriod", "ticketRange"]) {
+  for (const id of ["ticketAverage", "ticketFormula", "salesTicketPeriod"]) {
     document.getElementById(id).textContent = "";
   }
-}
-
-function ticketRowLabel(row, unit) {
-  const date = new Date(row.day + "T00:00:00Z");
-  if (unit === "month") return date.toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
-  if (unit === "week") {
-    date.setUTCDate(date.getUTCDate() + 6);
-    const start = row.day < ticketReport.from ? ticketReport.from : row.day;
-    const sunday = date.toISOString().slice(0, 10);
-    const end = sunday > ticketReport.to ? ticketReport.to : sunday;
-    if (start === end) return formatCalendarDate(start);
-    return `${formatCalendarDate(start)} a ${formatCalendarDate(end)}`;
-  }
-  return formatCalendarDate(row.day);
-}
-
-function renderTicketPage(offset) {
-  const { rows, unit, maxCents } = ticketChart;
-  const end = Math.min(offset + ticketPageSize, rows.length);
-  ticketChart.offset = offset;
-  const list = document.getElementById("ticketChart");
-  list.replaceChildren();
-  for (const row of rows.slice(offset, end)) {
-    const item = createElement("li");
-    const label = createElement("span", "", ticketRowLabel(row, unit));
-    label.append(createElement("small", "", ` · ${row.count} ${row.count === 1 ? "ordem" : "ordens"}`));
-    const bar = createElement("progress");
-    bar.max = maxCents || 1;
-    bar.value = row.cents;
-    bar.setAttribute("aria-hidden", "true");
-    item.append(label, createElement("strong", "", formatCurrency(row.cents / 100)), bar);
-    list.append(item);
-  }
-  document.getElementById("ticketRange").textContent = rows.length ? `${offset + 1}–${end} de ${rows.length}` : "";
-  document.getElementById("ticketPagination").hidden = rows.length <= ticketPageSize;
-  document.getElementById("ticketPrevious").disabled = offset === 0;
-  document.getElementById("ticketNext").disabled = end === rows.length;
 }
 
 function showTicketChart(unit) {
@@ -3283,7 +3243,6 @@ function showTicketChart(unit) {
     option.setAttribute("aria-pressed", String(option.dataset.ticketUnit === unit));
   }
   const data = unit === "day" ? ticketReport.daily : groupSalesTickets(ticketReport.services, unit);
-  ticketChart = { ...data, unit };
   const size = data.divisor;
   const [one, many] = ticketUnits[unit];
   const divisor = `${size} ${size === 1 ? one : many}${unit === "service" ? "" : " com vendas"}`;
@@ -3292,9 +3251,6 @@ function showTicketChart(unit) {
   document.getElementById("ticketFormula").textContent = size
     ? `${formatCurrency(ticketReport.totalCents / 100)} ÷ ${divisor}`
     : "Nenhuma ordem com valor diferente de zero neste período.";
-  document.getElementById("ticketDetails").hidden = !data.rows.length;
-  document.getElementById("ticketChartTitle").textContent = data.rows.length ? `Valor por ${one}` : "";
-  renderTicketPage(0);
 }
 
 ticketButton.addEventListener("click", () => {
@@ -3308,8 +3264,6 @@ document.getElementById("salesTicketClose").addEventListener("click", () => tick
 for (const option of ticketDialog.querySelectorAll("[data-ticket-unit]")) {
   option.addEventListener("click", () => showTicketChart(option.dataset.ticketUnit));
 }
-document.getElementById("ticketPrevious").addEventListener("click", () => renderTicketPage(ticketChart.offset - ticketPageSize));
-document.getElementById("ticketNext").addEventListener("click", () => renderTicketPage(ticketChart.offset + ticketPageSize));
 
 function currentSalesPeriod(now = new Date()) {
   const { year, month, day } = Object.fromEntries(salesCalendar.formatToParts(now).map(({ type, value }) => [type, value]));
@@ -3370,7 +3324,7 @@ async function searchAutonomousSales(event) {
     const count = report.services.length;
     const services = report.services.map(({ finishedOn, chargedAmountCents }) => ({ finishedOn, chargedAmountCents }));
     const daily = groupSalesTickets(services, "day");
-    ticketReport = { from, to, services, daily, totalCents: report.totalCents };
+    ticketReport = { services, daily, totalCents: report.totalCents };
     ticketButton.disabled = false;
     document.getElementById("garageSalesRevenue").textContent = formatCurrency(report.totalCents / 100);
     document.getElementById("garageSalesTicket").textContent =
