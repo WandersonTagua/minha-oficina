@@ -192,12 +192,15 @@ function readOilAnswer(data, searchResults) {
     const value = normalizeCitation(entry.value);
     const quote = normalizeCitation(entry.quote);
     if (!value || value.length > 160 || quote.length < 18 || !normalizeCitation(source.excerpt).includes(quote)) continue;
-    const capacityWithoutUnit = field === "capacidade" && /^\d+(?:[.,]\d+)?$/.test(value);
-    if (capacityWithoutUnit) {
-      const number = value.replace(".", "\\.");
-      if (!new RegExp(`(?<![\\d.,])${number}(?!\\d|[.,]\\d|\\s*ml\\b)`).test(quote)) continue;
+    const capacityNumber = field === "capacidade" && /^(\d+(?:[.,]\d+)?)(?:\s*(?:l|litros?))?$/.exec(value);
+    if (capacityNumber) {
+      const number = capacityNumber[1].replace(/[.,]/, "[.,]");
+      const numberPattern = new RegExp(`(?<![\\d.,])${number}(?!\\d|[.,]\\d|\\s*ml\\b)`);
+      const sourceHasLiters = /\b(?:litros?|litres?)\b/i.test(source.excerpt.normalize("NFKC"));
+      const quotedLiters = new RegExp(`(?<![\\d.,])${number}\\s*(?:l\\b|litros?\\b)`, "i").test(quote);
+      if (!numberPattern.test(quote) || (!quotedLiters && !sourceHasLiters)) continue;
     } else if (!quote.includes(value)) continue;
-    findings.set(field, { value: capacityWithoutUnit ? `${value} L` : entry.value.trim(), source });
+    findings.set(field, { value: capacityNumber ? `${capacityNumber[1]} L` : entry.value.trim(), source });
   }
   if (!findings.size) return null;
   const text = [...findings].map(([field, { value }]) => `${specificationLabels[field]}: ${value}`).join("\n");
@@ -291,6 +294,12 @@ async function researchEngineOil(body, userId, recordUsage) {
     const manualQuery = `${identification} manual do proprietário óleo do motor`;
     let officialResults = [];
     let partial;
+    const keepBestPartial = (result) => {
+      if (!result.body.partial) return;
+      const score = (entry) => (entry.body.text.match(/^Capacidade com troca do filtro:/m) ? 10 : 0)
+        + entry.body.text.split("\n").length;
+      if (!partial || score(result) > score(partial)) partial = result;
+    };
     if (domains.length) {
       const official = await searchOilManual(manualQuery, domains, true);
       if (!official.results) return official;
@@ -298,7 +307,7 @@ async function researchEngineOil(body, userId, recordUsage) {
       officialResults = await readManualSections(manuals, vehicle.motor);
       const result = await analyzeOilSources(vehicle, officialResults, at, recordUsage);
       if (result.status !== 200 || (!result.body.partial && result.body.needsConfirmation !== "fontes")) return result;
-      if (result.body.partial) partial = result;
+      keepBestPartial(result);
     }
     const copy = manualCopies.get(`${brand}:${family}:${vehicle.anoModelo}`);
     if (copy) {
@@ -306,7 +315,7 @@ async function researchEngineOil(body, userId, recordUsage) {
       const manuals = await readManualSections([manual], vehicle.motor);
       const result = await analyzeOilSources(vehicle, [...officialResults, ...manuals], at, recordUsage);
       if (result.status !== 200 || (!result.body.partial && result.body.needsConfirmation !== "fontes")) return result;
-      if (result.body.partial) partial = result;
+      keepBestPartial(result);
     }
     const query = `${identification} manual do proprietário óleo do motor viscosidade capacidade com filtro`;
     const wider = await searchOilManual(query, domains, false);
@@ -316,7 +325,8 @@ async function researchEngineOil(body, userId, recordUsage) {
     if (!additional.length) return partial || { status: 200, body: { needsConfirmation: "fontes" } };
     const manuals = await readManualSections(additional, vehicle.motor);
     const result = await analyzeOilSources(vehicle, [...officialResults, ...manuals], at, recordUsage);
-    return partial && (result.status !== 200 || result.body.needsConfirmation === "fontes") ? partial : result;
+    keepBestPartial(result);
+    return partial && (result.status !== 200 || result.body.needsConfirmation === "fontes" || result.body.partial) ? partial : result;
   } catch {
     return { status: 502, body: { error: "Não foi possível concluir a pesquisa online de óleo. Tente novamente." } };
   } finally {

@@ -4,6 +4,32 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+test("preserva capacidade com unidade no cabeçalho quando uma busca posterior retorna menos dados", async (context) => {
+  process.env.GEMINI_API_KEY = "chave-de-teste";
+  process.env.TAVILY_API_KEY = "chave-de-teste";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  let analysis = 0;
+  let searches = 0;
+  context.mock.method(globalThis, "fetch", async (url) => {
+    if (url.endsWith("/search")) return Response.json({ results: [{
+      url: `https://www.fiat.com.br/manual-argo-2024-${++searches}.pdf`, title: "Manual Argo 2024",
+      content: "Abastecimentos em litros. Motor 1.3. Cárter do motor e filtro 3,36. Norma Fiat 9.55535.",
+    }] });
+    if (url.endsWith("/extract")) return Response.json({ results: [] });
+    analysis += 1;
+    const findings = analysis === 1
+      ? [{ field: "capacidade", value: "3.36 L", quote: "Cárter do motor e filtro 3,36", sourceId: 1 }]
+      : [{ field: "norma", value: "Fiat 9.55535", quote: "Norma Fiat 9.55535.", sourceId: 1 }];
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ status: "parcial", findings }) }] } }] });
+  });
+  const result = await researchEngineOil({ brand: "Fiat", model: "Argo", year: "2024", engine: "1.3" }, "teste-capacidade", async () => {});
+  assert.match(result.body.text, /Capacidade com troca do filtro: 3\.36 L/);
+  assert.equal(result.body.partial, true);
+});
+
 test("pesquisa de óleo lê tabelas com ligaturas e aplica a unidade do cabeçalho", async (context) => {
   process.env.GEMINI_API_KEY = "chave-de-teste";
   process.env.TAVILY_API_KEY = "chave-tavily-de-teste";
