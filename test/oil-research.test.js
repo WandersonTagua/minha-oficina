@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+delete process.env.SERPAPI_API_KEY;
 
 const gol2009 = { brand: "VW", model: "GOL 1.0", year: "2009", engine: "999 cm³", fuel: "ALCOOL / GASOLINA" };
 

@@ -1,5 +1,7 @@
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
 const tavilyApiKey = process.env.TAVILY_API_KEY?.trim();
+const serpApiKey = process.env.SERPAPI_API_KEY?.trim();
+const { searchFreeGoogle } = require("./oil-serpapi");
 const model = "gemini-3.1-flash-lite";
 const fallbackModel = "gemini-3.5-flash-lite";
 const googleSearchModel = "gemini-2.5-flash-lite";
@@ -206,6 +208,7 @@ function matchesManual(source, vehicle, family) {
 }
 
 async function readManualSections(sources, engine) {
+  if (!tavilyApiKey) return sources;
   const incomplete = sources.filter(({ excerpt }) => {
     const normalized = excerpt.normalize("NFKC");
     return !oilCapacityPattern.test(normalized) || !oilViscosityPattern.test(normalized);
@@ -332,8 +335,24 @@ function verifiedOilResult(text, sources) {
   return { status: 200, body: { text, sources, partial: false, suggestions: "", verifiedManual: true } };
 }
 
-// Busca opcional, independente do Tavily. Não passar o resultado do Google ao
-// extrator de manuais nem substituir uma capacidade já verificada.
+async function searchOilSerpApi(vehicle, brand, family, at, recordUsage, previous = []) {
+  const data = await searchFreeGoogle(vehicle, serpApiKey);
+  if (data.notice) return { status: 200, body: { needsConfirmation: "fontes", notice: data.notice } };
+  const sources = readSearchResults(data, manufacturerDomains.get(brand) || [], 10)
+    .filter((source) => matchesManual(source, vehicle, family))
+    .sort((a, b) => Number(b.official) - Number(a.official)).slice(0, 5);
+  console.info("Pesquisa de óleo: SerpApi", sources.length, "fontes técnicas");
+  if (!sources.length) return { status: 200, body: { needsConfirmation: "fontes" } };
+  const manuals = await readManualSections(sources, vehicle.motor);
+  const unique = manuals.filter((source) => !previous.some((item) => item.uri === source.uri && item.excerpt.includes(source.excerpt)));
+  if (!unique.length) return { status: 200, body: { needsConfirmation: "fontes" } };
+  // Reavaliar os trechos juntos para não combinar capacidades de versões diferentes.
+  const result = await analyzeOilSources(vehicle, [...previous, ...unique], at, recordUsage);
+  if (result.body.text) result.body.serpApi = true;
+  return result;
+}
+
+// Compatibilidade com instalações anteriores sem SerpApi.
 async function searchOilGoogle(vehicle, at, recordUsage) {
   const query = Object.values(vehicle).filter(Boolean).join(" ") + " manual óleo do motor capacidade com troca do filtro litros";
   const unavailable = { status: 200, body: { searchUrl: "https://www.google.com/search?q=" + encodeURIComponent(query) } };
@@ -434,7 +453,19 @@ async function searchOilSources(vehicle, brand, family, userId, recordUsage, goo
   recentRequests.push({ userId, at });
   activeUsers.add(userId);
   try {
-    if (googleSearch) return await searchOilGoogle(vehicle, at, recordUsage);
+    if (googleSearch) {
+      if (!serpApiKey) return await searchOilGoogle(vehicle, at, recordUsage);
+      if (!geminiApiKey) return { status: 503, body: { error: "A análise das fontes não está configurada." } };
+      const result = await searchOilSerpApi(vehicle, brand, family, at, recordUsage);
+      if (result.body.needsConfirmation) {
+        const query = Object.values(vehicle).filter(Boolean).join(" ") + " manual óleo do motor capacidade com filtro litros";
+        return { status: 200, body: {
+          notice: result.body.notice || "As fontes do Google não confirmaram os dados desta versão.",
+          searchUrl: "https://www.google.com/search?q=" + encodeURIComponent(query),
+        } };
+      }
+      return result;
+    }
     const domains = manufacturerDomains.get(brand) || [];
     const modelIncludesEngine = vehicle.modelo.toLowerCase().includes(vehicle.motor.toLowerCase());
     const identification = [brand === "chevrolet" ? "Chevrolet" : vehicle.marca, vehicle.modelo, vehicle.anoModelo,
@@ -474,13 +505,27 @@ async function searchOilSources(vehicle, brand, family, userId, recordUsage, goo
     if (!wider.results) return partial || wider;
     const additional = wider.results.filter((source) => matchesManual(source, vehicle, family)
       && ![...officialResults, ...copiedManuals].some(({ uri }) => source.uri === uri));
-    if (!additional.length) return partial || { status: 200, body: { needsConfirmation: "fontes" } };
     // Ampliar a seleção sem duplicar o tamanho máximo do pedido ao Gemini.
     const ranked = additional.sort((a, b) => Number(oilCapacityPattern.test(b.excerpt)) - Number(oilCapacityPattern.test(a.excerpt)));
     const manuals = await readManualSections(ranked.slice(0, 6), vehicle.motor);
-    const result = await analyzeOilSources(vehicle, [...officialResults, ...copiedManuals, ...manuals], at, recordUsage);
-    keepBestPartial(result);
-    return partial && (result.status !== 200 || result.body.needsConfirmation === "fontes" || result.body.partial) ? partial : result;
+    const evidence = [...officialResults, ...copiedManuals, ...manuals];
+    if (manuals.length) {
+      const result = await analyzeOilSources(vehicle, evidence, at, recordUsage);
+      if (result.status !== 200) return partial || result;
+      if (!result.body.partial && result.body.needsConfirmation !== "fontes") return result;
+      keepBestPartial(result);
+    }
+    const fallback = partial || { status: 200, body: { needsConfirmation: "fontes" } };
+    if (!serpApiKey || /^Capacidade com troca do filtro:/m.test(fallback.body.text || "")) return fallback;
+    try {
+      const result = await searchOilSerpApi(vehicle, brand, family, at, recordUsage, evidence);
+      if (result.status !== 200 || result.body.needsConfirmation === "fontes") return fallback;
+      if (!result.body.partial) return result;
+      keepBestPartial(result);
+      return partial;
+    } catch {
+      return fallback;
+    }
   } catch {
     return { status: 502, body: { error: "Não foi possível concluir a pesquisa online de óleo. Tente novamente." } };
   } finally {

@@ -5036,13 +5036,15 @@ garageOilExpand.addEventListener("click", async () => {
       link.href = result.searchUrl;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      garageOilGoogleAnswer.replaceChildren("Busca integrada indisponível. ", link);
+      garageOilGoogleAnswer.replaceChildren((result.notice || "Busca integrada indisponível.") + " ", link);
     } else {
       const sources = createElement("ul");
       sources.append(...oilSourceLinks(result.sources));
-      renderGarageOilSuggestions(result.suggestions);
-      garageOilGoogleAnswer.replaceChildren(createElement("strong", "", "Pesquisa complementar · Google Search"),
+      if (result.suggestions) renderGarageOilSuggestions(result.suggestions);
+      const heading = result.serpApi ? "Google via SerpApi" : "Google Search";
+      garageOilGoogleAnswer.replaceChildren(createElement("strong", "", "Pesquisa complementar · " + heading),
         createElement("p", "", result.text), sources);
+      if (result.partial) garageOilGoogleAnswer.append("As fontes confirmam apenas parte da especificação.");
     }
     garageOilExpand.hidden = true;
   } catch (error) {
@@ -5153,7 +5155,7 @@ garageOilForm.addEventListener("submit", async (event) => {
     (result.plateUnavailable ? plateField : garageOilForm.querySelector("input:invalid"))?.focus();
     return;
   }
-  garageOilGoogle.hidden = Boolean(result.needsConfirmation && result.needsConfirmation !== "fontes");
+  garageOilGoogle.hidden = Boolean(result.serpApi || (result.needsConfirmation && result.needsConfirmation !== "fontes"));
   const confirmation = {
     motor: ["Qual é o motor ou o código do motor?", "engine"],
     versao: ["Qual é a versão do veículo?", "model"],
@@ -5174,6 +5176,7 @@ garageOilForm.addEventListener("submit", async (event) => {
   document.getElementById("garageOilSources").replaceChildren(...oilSourceLinks(result.sources));
   garageOilResult.hidden = false;
   garageOilStatus.textContent = result.partial ? "As fontes confirmam apenas parte da especificação." : "Pesquisa concluída.";
+  if (result.serpApi) garageOilStatus.textContent += " Pesquisa ampliada com Google via SerpApi.";
 });
 const garageObdDialog = document.getElementById("garageObdDialog");
 const garageObdForm = document.getElementById("garageObdForm");

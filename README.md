@@ -156,11 +156,23 @@ O servidor envia os trechos encontrados ao Gemini para análise usando
 `GEMINI_API_KEY` e mostra os links das fontes citadas. Placa e chassi ficam
 fora das duas chamadas.
 
-O botão **Ampliar com Google Search** faz uma busca separada usando a mesma
-chave do Gemini e o modelo `gemini-2.5-flash-lite`. O acesso depende da
-disponibilidade do modelo e da cota do projeto. Se a busca integrada não retornar
-uma resposta com fontes e sugestões, o app oferece um link para pesquisar
-no Google com os dados técnicos do veículo. A resposta original é preservada.
+Para complementar a busca com resultados do Google, configure `SERPAPI_API_KEY`
+somente no servidor, com a [chave de uma conta Free](https://serpapi.com/manage-api-key).
+Antes de pesquisar, o servidor confere o plano gratuito e o saldo pela
+[Account API](https://serpapi.com/account-api). Se a verificação falhar, a
+consulta complementar é interrompida. Não grave a chave em código ou logs.
+
+Depois do Tavily, a pesquisa é ampliada se ainda faltarem fontes ou a
+capacidade com filtro. O botão **Ampliar com Google Search** também permite
+fazer uma busca separada, inclusive quando o manual já confirmou a quantidade.
+Cada ampliação solicita uma busca ao SerpApi. O Tavily pode extrair os
+trechos dos manuais e o Gemini analisa as fontes sem usar a ferramenta de
+busca do Gemini. Sem `SERPAPI_API_KEY`, o botão mantém a integração anterior.
+
+Para verificar a Tracker 2026 sem consultar a placa, execute
+`node scripts/check-tracker.js` com a chave do SerpApi no ambiente do processo.
+Com apenas essa chave, o teste confere os resultados do Google. Com as três
+chaves configuradas, ele testa também a leitura das fontes e a resposta do Gemini.
 
 No menu **Uso de APIs**, o dono acompanha por mês as chamadas ao Gemini, os
 tokens informados em `usageMetadata` e as respostas OBD2 reaproveitadas. A APIBrasil
