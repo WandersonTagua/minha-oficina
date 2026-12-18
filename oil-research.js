@@ -126,8 +126,11 @@ function technicalExcerpt(entry) {
 function matchesManual(source, vehicle, family) {
   const identity = `${source.title} ${source.uri}`.toLowerCase();
   const year = new RegExp(`(?<!\\d)${vehicle.anoModelo}(?!\\d)`);
-  return identity.includes(family) && year.test(identity)
-    && /manual|handbook|owner|manuten|boletim/i.test(identity);
+  const technical = /manual|handbook|owner|manuten|boletim|lubrific|fluidos/i;
+  if (identity.includes(family) && year.test(identity) && technical.test(identity)) return true;
+  // Tabelas oficiais da montadora podem abranger vários veículos e anos na mesma página.
+  const evidence = `${identity} ${source.excerpt}`.toLowerCase();
+  return Boolean(source.official && technical.test(evidence) && evidence.includes(family) && year.test(evidence));
 }
 
 async function readManualSections(sources, engine) {
@@ -156,7 +159,7 @@ async function readManualSections(sources, engine) {
     return sources.map((source) => {
       const content = extracted.get(source.uri);
       if (typeof content !== "string" || !content.trim()) return source;
-      const excerpt = content.trim().normalize("NFKC").slice(0, 5000);
+      const excerpt = technicalExcerpt({ content: "", raw_content: content });
       return { ...source, excerpt: excerpt + "\n[…]\n" + source.excerpt };
     });
   } catch {
@@ -182,7 +185,7 @@ function readOilAnswer(data, searchResults) {
   if (["motor", "versao", "combustivel", "ano"].includes(answer?.status)) {
     return { needsConfirmation: answer.status };
   }
-  if (!["confirmado", "parcial"].includes(answer?.status) || !Array.isArray(answer.findings)) return null;
+  if (!["confirmado", "parcial", "fontes"].includes(answer?.status) || !Array.isArray(answer.findings)) return null;
   const findings = new Map();
   for (const entry of answer.findings) {
     const field = entry?.field;
@@ -206,7 +209,7 @@ function readOilAnswer(data, searchResults) {
   const text = [...findings].map(([field, { value }]) => `${specificationLabels[field]}: ${value}`).join("\n");
   const sources = [...new Set([...findings.values()].map(({ source }) => source))].map(({ uri, title }) => ({ uri, title }));
   // A versão anterior do app ainda lê o campo de sugestões.
-  return { text, sources, partial: findings.size < 3, suggestions: "" };
+  return { text, sources, partial: answer.status !== "confirmado" || findings.size < 3, suggestions: "" };
 }
 
 async function searchOilManual(query, domains, officialOnly) {
@@ -294,6 +297,7 @@ async function researchEngineOil(body, userId, recordUsage) {
     const manualQuery = `${identification} manual do proprietário óleo do motor`;
     let officialResults = [];
     let partial;
+    let copiedManuals = [];
     const keepBestPartial = (result) => {
       if (!result.body.partial) return;
       const score = (entry) => (entry.body.text.match(/^Capacidade com troca do filtro:/m) ? 10 : 0)
@@ -312,19 +316,20 @@ async function researchEngineOil(body, userId, recordUsage) {
     const copy = manualCopies.get(`${brand}:${family}:${vehicle.anoModelo}`);
     if (copy) {
       const manual = { uri: copy.uri, title: copy.title, excerpt: copy.reviewedExcerpt, official: false };
-      const manuals = await readManualSections([manual], vehicle.motor);
-      const result = await analyzeOilSources(vehicle, [...officialResults, ...manuals], at, recordUsage);
-      if (result.status !== 200 || (!result.body.partial && result.body.needsConfirmation !== "fontes")) return result;
+      copiedManuals = await readManualSections([manual], vehicle.motor);
+      const result = await analyzeOilSources(vehicle, [...officialResults, ...copiedManuals], at, recordUsage);
+      if (result.status !== 200) return partial || result;
+      if (!result.body.partial && result.body.needsConfirmation !== "fontes") return result;
       keepBestPartial(result);
     }
     const query = `${identification} manual do proprietário óleo do motor viscosidade capacidade com filtro`;
     const wider = await searchOilManual(query, domains, false);
     if (!wider.results) return partial || wider;
     const additional = wider.results.filter((source) => matchesManual(source, vehicle, family)
-      && !officialResults.some(({ uri }) => source.uri === uri));
+      && ![...officialResults, ...copiedManuals].some(({ uri }) => source.uri === uri));
     if (!additional.length) return partial || { status: 200, body: { needsConfirmation: "fontes" } };
     const manuals = await readManualSections(additional, vehicle.motor);
-    const result = await analyzeOilSources(vehicle, [...officialResults, ...manuals], at, recordUsage);
+    const result = await analyzeOilSources(vehicle, [...officialResults, ...copiedManuals, ...manuals], at, recordUsage);
     keepBestPartial(result);
     return partial && (result.status !== 200 || result.body.needsConfirmation === "fontes" || result.body.partial) ? partial : result;
   } catch {

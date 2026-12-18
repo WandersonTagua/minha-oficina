@@ -4,6 +4,34 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+test("aproveita resultados parciais quando Gemini pede mais fontes e encontra tabela oficial de vários modelos", async (context) => {
+  process.env.GEMINI_API_KEY = "chave-teste";
+  process.env.TAVILY_API_KEY = "chave-teste";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  const table = "Tabela de lubrificantes Volkswagen Gol 2014. Quantidade de óleo do motor com troca do filtro: 1.0 TOTALFLEX 3,3 litros.";
+  let supplied = false;
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/search")) return Response.json({ results: [{
+      url: "https://www.vw.com.br/lubrificantes/tabela.pdf", title: "Tabela de lubrificantes Volkswagen", content: table,
+    }] });
+    if (url.endsWith("/extract")) return Response.json({ results: [] });
+    const request = JSON.parse(options.body);
+    const { searchResults } = JSON.parse(request.contents[0].parts[0].text);
+    supplied = searchResults.some((source) => source.excerpt.includes(table));
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
+      status: "fontes", findings: [{ field: "capacidade", value: "3,3 litros", quote: "Quantidade de óleo do motor com troca do filtro: 1.0 TOTALFLEX 3,3 litros.", sourceId: 1 }],
+    }) }] } }] });
+  });
+  const result = await researchEngineOil({ brand: "VW", model: "Gol 1.0 City", year: "2014", engine: "1.0" }, "teste-fonte-parcial", async () => {});
+  assert.equal(supplied, true);
+  assert.equal(result.body.partial, true);
+  assert.match(result.body.text, /Capacidade com troca do filtro: 3,3 L/);
+  assert.equal(result.body.sources[0].uri, "https://www.vw.com.br/lubrificantes/tabela.pdf");
+});
+
 test("preserva capacidade com unidade no cabeçalho quando uma busca posterior retorna menos dados", async (context) => {
   process.env.GEMINI_API_KEY = "chave-de-teste";
   process.env.TAVILY_API_KEY = "chave-de-teste";
