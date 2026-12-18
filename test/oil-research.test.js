@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-test("não apresenta capacidade como troca com filtro quando a fonte não informa isso", async (context) => {
+test("indica quantidade como referência quando a fonte não esclarece a troca do filtro", async (context) => {
   process.env.GEMINI_API_KEY = "chave-teste";
   process.env.TAVILY_API_KEY = "chave-teste";
   const modulePath = require.resolve("../oil-research");
@@ -27,7 +27,8 @@ test("não apresenta capacidade como troca com filtro quando a fonte não inform
   const result = await researchEngineOil({ brand: "VW", model: "Gol", year: "2014", engine: "1.0" }, "teste-sem-filtro", async () => {});
   assert.equal(result.body.partial, true);
   assert.match(result.body.text, /VW 508 88/);
-  assert.doesNotMatch(result.body.text, /Capacidade/);
+  assert.match(result.body.text, /Quantidade de referência: 3,3 L \(a fonte não confirma se inclui a troca do filtro\)/);
+  assert.doesNotMatch(result.body.text, /Capacidade com troca do filtro/);
 });
 
 test("aproveita resultados parciais quando Gemini pede mais fontes e encontra tabela oficial de vários modelos", async (context) => {
