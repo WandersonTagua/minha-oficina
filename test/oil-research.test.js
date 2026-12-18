@@ -4,6 +4,32 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+test("não apresenta capacidade como troca com filtro quando a fonte não informa isso", async (context) => {
+  process.env.GEMINI_API_KEY = "chave-teste";
+  process.env.TAVILY_API_KEY = "chave-teste";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  const quote = "Gol 1.0 MPI EA111 2014 3,3 L 5W-40 VW 508 88.";
+  context.mock.method(globalThis, "fetch", async (url) => {
+    if (url.endsWith("/search")) return Response.json({ results: [{
+      url: "https://www.vw.com.br/lubrificantes/tabela.pdf", title: "Tabela de lubrificantes", content: quote,
+    }] });
+    if (url.endsWith("/extract")) return Response.json({ results: [] });
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
+      status: "confirmado", findings: [
+        { field: "capacidade", value: "3,3 L", quote, sourceId: 1 },
+        { field: "norma", value: "VW 508 88", quote, sourceId: 1 },
+      ],
+    }) }] } }] });
+  });
+  const result = await researchEngineOil({ brand: "VW", model: "Gol", year: "2014", engine: "1.0" }, "teste-sem-filtro", async () => {});
+  assert.equal(result.body.partial, true);
+  assert.match(result.body.text, /VW 508 88/);
+  assert.doesNotMatch(result.body.text, /Capacidade/);
+});
+
 test("aproveita resultados parciais quando Gemini pede mais fontes e encontra tabela oficial de vários modelos", async (context) => {
   process.env.GEMINI_API_KEY = "chave-teste";
   process.env.TAVILY_API_KEY = "chave-teste";

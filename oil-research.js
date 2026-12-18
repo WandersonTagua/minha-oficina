@@ -89,7 +89,7 @@ const responseSchema = {
   required: ["status", "findings"],
 };
 
-const oilCapacityPattern = /cárter (?:do motor )?(?:e|com) filtro|quantidade de óleo (?:no cárter|(?:do motor )?com (?:a )?troca do filtro)/i;
+const oilCapacityPattern = /cárter (?:do motor )?(?:e|com) (?:troca (?:do )?)?filtro|(?:quantidade|capacidade) de óleo (?:no cárter|(?:do motor )?com (?:a )?troca do filtro)|(?:quantidade|capacidade|óleo|cárter)[^\n]{0,80}\bcom (?:a )?troca do filtro/i;
 const oilViscosityPattern = /(?:SAE\s*)?\d{1,2}W[- ]?\d{2}/i;
 
 function readSearchResults(data, domains) {
@@ -194,7 +194,13 @@ function readOilAnswer(data, searchResults) {
     if (!source || typeof entry.value !== "string" || typeof entry.quote !== "string") continue;
     const value = normalizeCitation(entry.value);
     const quote = normalizeCitation(entry.quote);
-    if (!value || value.length > 160 || quote.length < 18 || !normalizeCitation(source.excerpt).includes(quote)) continue;
+    const normalizedExcerpt = normalizeCitation(source.excerpt);
+    const quoteIndex = normalizedExcerpt.indexOf(quote);
+    if (!value || value.length > 160 || quote.length < 18 || quoteIndex < 0) continue;
+    if (field === "capacidade") {
+      const nearby = normalizedExcerpt.slice(Math.max(0, quoteIndex - 350), quoteIndex + quote.length + 100);
+      if (!oilCapacityPattern.test(nearby)) continue;
+    }
     const capacityNumber = field === "capacidade" && /^(\d+(?:[.,]\d+)?)(?:\s*(?:l|litros?))?$/.exec(value);
     if (capacityNumber) {
       const number = capacityNumber[1].replace(/[.,]/, "[.,]");
