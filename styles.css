@@ -4061,6 +4061,84 @@ input[type="file"]::file-selector-button:hover {
 .garage-sales-revenue > span { color: #ffc455; }
 .garage-sales-metric > strong { font-size: clamp(16px, 4.9vw, 25px); overflow-wrap: anywhere; }
 .garage-sales-metric > small { color: var(--garage-blue); font-size: 11px; }
+.sales-ticket-card {
+  min-width: 0;
+  text-align: left;
+  color: var(--garage-text);
+  border-color: #3c68b4;
+  background: linear-gradient(135deg, #357df52b, transparent), var(--garage-panel);
+}
+.sales-ticket-card:enabled:hover { border-color: var(--garage-blue); }
+.sales-ticket-card > span { color: var(--garage-blue); }
+.sales-ticket-card svg { width: 14px; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; }
+.sales-ticket-card small { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-height: 32px; }
+#garageSalesCount { color: var(--garage-muted); }
+.ticket-action { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; white-space: nowrap; }
+.sales-ticket-card:disabled .ticket-action { visibility: hidden; }
+.sales-ticket-dialog { width: min(540px, calc(100% - 24px)); font-variant-numeric: tabular-nums; }
+.sales-ticket-dialog small { color: var(--garage-muted); font-size: 12px; }
+.ticket-options {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 4px;
+  background: var(--garage-bg);
+  border: 1px solid var(--garage-line);
+  border-radius: 14px;
+}
+.ticket-options button, #ticketPagination button {
+  padding: 0 2px;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 700;
+  border: 0;
+  border-radius: 10px;
+  color: var(--garage-muted);
+  background: transparent;
+}
+.ticket-options button[aria-pressed="true"] { color: white; background: linear-gradient(120deg, #3379e7, #2455cf); }
+.ticket-summary {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+  padding: 16px 18px;
+  color: #f7faff;
+  background: radial-gradient(ellipse at 70% 0%, #2752a3 0, transparent 75%), linear-gradient(146deg, #203c7a, #151f42 86%);
+  border: 1px solid #3c68b4;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.ticket-summary span { font-size: 11px; font-weight: 800; letter-spacing: .07em; color: #ffc455; text-transform: uppercase; }
+.ticket-summary strong { font-size: clamp(24px, 7vw, 30px); }
+.ticket-summary small { color: #dce8ff; font-size: 13px; }
+.ticket-chart-heading, #ticketPagination:not([hidden]) { display: flex; align-items: center; justify-content: space-between; }
+.ticket-chart-heading h3 { margin: 18px 0 12px; font-size: 16px; }
+.ticket-chart-heading h3:empty { margin: 0; }
+#ticketChart { display: grid; gap: 16px; list-style: none; padding: 0; margin: 0; }
+#ticketChart li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; align-items: center; font-size: 13px; }
+#ticketChart span { overflow-wrap: anywhere; font-weight: 600; }
+#ticketChart small { font-weight: 400; }
+#ticketChart strong { color: var(--garage-gold); }
+#ticketChart progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 6px;
+  appearance: none;
+  overflow: hidden;
+  background: var(--garage-line);
+  --bar-fill: linear-gradient(90deg, #295ee3, #65a9ff);
+}
+#ticketChart progress::-webkit-progress-bar { background: var(--garage-line); }
+#ticketChart progress::-webkit-progress-value { border-radius: 6px; background: var(--bar-fill); }
+#ticketChart progress::-moz-progress-bar { border-radius: 6px; background: var(--bar-fill); }
+#ticketPagination { margin-top: 18px; }
+#ticketPagination button { border: 1px solid var(--garage-line); padding-inline: 14px; color: var(--garage-blue); }
+#ticketPagination button:disabled { color: var(--garage-muted); opacity: .55; cursor: default; }
+@media (max-width: 360px) {
+  .sales-ticket-dialog { padding: 12px; }
+  .ticket-options button { font-size: 12px; }
+}
 .garage-sales-period { display: flex; align-items: center; gap: 4px; color: #8ce4c9; }
 .garage-sales-period small { font-size: 11px; }
 .garage-sales-filter {

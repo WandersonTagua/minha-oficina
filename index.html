@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=115" />
+    <link rel="stylesheet" href="/styles.css?v=116" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -1057,11 +1057,18 @@
                     </button>
                   </div>
                 </div>
-                <div class="garage-sales-metric">
-                  <span>Ticket médio</span>
+                <button type="button" id="garageSalesTicketButton" class="garage-sales-metric sales-ticket-card"
+                  aria-haspopup="dialog" aria-controls="salesTicketDialog" disabled>
+                  <span>Ticket médio diário</span>
                   <strong id="garageSalesTicket">—</strong>
-                  <small id="garageSalesCount"></small>
-                </div>
+                  <small>
+                    <span id="garageSalesCount"></span>
+                    <span class="ticket-action">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9m6 11V4m6 16v-7m5 7V7"/></svg>
+                      Ver gráficos ›
+                    </span>
+                  </small>
+                </button>
               </div>
               <form class="service-response-form" id="autonomousSalesForm" hidden>
                 <div class="form-grid">
@@ -1086,6 +1093,29 @@
       </nav>
     </div>
 
+    <dialog id="salesTicketDialog" class="garage-calculator sales-ticket-dialog" aria-labelledby="salesTicketTitle">
+      <header>
+        <div><h2 id="salesTicketTitle">Ticket médio</h2><small id="salesTicketPeriod"></small></div>
+        <button type="button" id="salesTicketClose" aria-label="Fechar gráficos">×</button>
+      </header>
+      <div class="ticket-options" role="group" aria-label="Agrupar vendas por">
+        <button type="button" data-ticket-unit="day" aria-pressed="true">Dia</button>
+        <button type="button" data-ticket-unit="service" aria-pressed="false">Serviço</button>
+        <button type="button" data-ticket-unit="week" aria-pressed="false">Semana</button>
+        <button type="button" data-ticket-unit="month" aria-pressed="false">Mês</button>
+      </div>
+      <div class="ticket-summary" aria-live="polite">
+        <span id="ticketAverageLabel"></span>
+        <strong id="ticketAverage"></strong>
+        <small id="ticketFormula"></small>
+      </div>
+      <div class="ticket-chart-heading"><h3 id="ticketChartTitle"></h3><small id="ticketRange" aria-live="polite"></small></div>
+      <ol id="ticketChart" aria-labelledby="ticketChartTitle"></ol>
+      <footer id="ticketPagination" hidden>
+        <button type="button" id="ticketPrevious">← Anterior</button>
+        <button type="button" id="ticketNext">Próxima →</button>
+      </footer>
+    </dialog>
     <dialog id="serviceHistoryEditor" class="garage-calculator service-history-editor" aria-labelledby="serviceHistoryEditorTitle">
       <header><h2 id="serviceHistoryEditorTitle">Editar serviço</h2><button type="button" data-close-history-editor aria-label="Fechar edição">×</button></header>
       <div data-history-editor-body></div>
@@ -1282,6 +1312,7 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=118"></script>
+    <script src="/sales-tickets.js?v=1"></script>
+    <script src="/app.js?v=119"></script>
   </body>
 </html>

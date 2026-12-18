@@ -83,6 +83,7 @@ const staticFiles = new Map([
   ["/index.html", "index.html"],
   ["/styles.css", "styles.css"],
   ["/app.js", "app.js"],
+  ["/sales-tickets.js", "sales-tickets.js"],
   ["/tv.css", "tv.css"],
   ["/tv.js", "tv.js"],
   ["/manifest.webmanifest", "manifest.webmanifest"],
