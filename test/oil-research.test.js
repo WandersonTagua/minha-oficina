@@ -6,6 +6,84 @@ const test = require("node:test");
 
 const gol2009 = { brand: "VW", model: "GOL 1.0", year: "2009", engine: "999 cm³", fuel: "ALCOOL / GASOLINA" };
 
+test("Tracker 2026 reconhece substituição do filtro e não confunde outros volumes ou exclusões", async (context) => {
+  process.env.GEMINI_API_KEY = "teste";
+  process.env.TAVILY_API_KEY = "teste";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  const vehicle = { brand: "CHEVROLET", model: "TRACKER 12T A PR", year: "2026" };
+  let quote, prefix, suffix;
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/search")) {
+      const request = JSON.parse(options.body);
+      assert.equal(request.search_depth, "basic");
+      if (request.include_domains) return Response.json({ results: [] });
+      assert.equal(request.max_results, 12);
+      const results = Array.from({ length: 6 }, (_, i) => ({ url: "https://example.com/" + i, content: "Outro veículo" }));
+      results.push({ url: "https://www.chevrolet.com.br/manual/tracker/2026.pdf", content: prefix + quote + suffix });
+      return Response.json({ results });
+    }
+    if (url.endsWith("/extract")) return Response.json({ results: [] });
+    const findings = [{ field: "capacidade", value: "4,00 L", quote, sourceId: 1 }];
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{
+      text: JSON.stringify({ status: "parcial", findings }),
+    }] } }] });
+  });
+  const check = async (line, before = "", after = "") => {
+    quote = line;
+    prefix = before;
+    suffix = after;
+    return (await researchEngineOil(vehicle, line, async () => {})).body;
+  };
+  for (const line of [
+    "Óleo do motor (incluindo a substituição do filtro) para 1.2 T 4.00 L",
+    "Quantidade de óleo no cárter do motor: 3,75 litros (1.0T) e 4,00 litros (1.2T) (incluindo substituição dos filtros)",
+    "Óleo do motor com filtro novo: 4,00 L", "Motor 1.2, filtro incluso: 4,00 L",
+    "Óleo de motor c/ filtro: 4,00 L", "Óleo do motor inclusive o ﬁltro: 4,00 L",
+  ]) assert.equal((await check(line)).text, "Capacidade com troca do filtro: 4,00 L", line);
+  const volume = "Óleo do motor 1.2 T 4,00 L";
+  assert.match((await check(volume, "", " (incluindo a substituição do filtro)")).text, /^Capacidade com troca/);
+  assert.match((await check(volume, "1.0 T com filtro 3,75 L ")).text, /^Quantidade de referência/);
+  assert.match((await check(volume + " com filtro de ar")).text, /^Quantidade de referência/);
+  for (const negative of ["sem filtro", "sem substituição do filtro", "não inclui a troca do filtro", "filtro não incluso", "s/ filtro", "não incluído o filtro"]) {
+    assert.equal((await check(volume + " " + negative)).needsConfirmation, "fontes", negative);
+  }
+});
+
+test("Google Search usa identificação técnica, exige fontes e preserva a alternativa sem faturamento", async (context) => {
+  process.env.GEMINI_API_KEY = "teste";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  const sources = [{ uri: "https://example.com/manual", title: "Manual" }];
+  const suggestions = "<div>Pesquisa</div>";
+  const usage = [];
+  let calls = 0;
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.match(url, /gemini-2\.5-flash-lite:generateContent$/);
+    assert.deepEqual(JSON.parse(options.body).tools, [{ googleSearch: {} }]);
+    assert.doesNotMatch(options.body, /TST1A23|9BWZZZ|pessoa@/);
+    if (++calls === 3) return new Response(null, { status: 403 });
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "Resposta" }] },
+      groundingMetadata: { searchEntryPoint: { renderedContent: suggestions }, groundingChunks: [{ web: sources[0] }],
+        groundingSupports: calls === 1 ? [{ groundingChunkIndices: [0] }] : [] },
+    }] });
+  });
+  const lookup = () => researchEngineOil({ ...gol2009, googleSearch: true, plate: "TST1A23",
+    engine: "1.0 9BWZZZ3779T123456 TST1A23", email: "pessoa@example.com" }, "google", (entry) => usage.push(entry));
+  assert.deepEqual((await lookup()).body, { text: "Resposta", sources, suggestions });
+  for (let i = 0; i < 2; i++) {
+    const { body } = await lookup();
+    assert.equal(new URL(body.searchUrl).hostname, "www.google.com");
+    assert.doesNotMatch(body.searchUrl, /TST1A23|9BWZZZ|pessoa/);
+    assert.equal(body.text, undefined);
+  }
+  assert.deepEqual(usage.map(({ outcome }) => outcome), ["success", "success", "error"]);
+});
+
 test("Gol 2009 mantém a norma do manual e avisa das quantidades divergentes quando a busca não encontra o grupo 17", async (context) => {
   process.env.GEMINI_API_KEY = "teste";
   process.env.TAVILY_API_KEY = "teste";
@@ -391,6 +469,7 @@ test("pesquisa de óleo exige Premium e usa as fontes do Tavily para a análise 
   assert.equal((await lookup(details)).status, 401);
   assert.equal((await lookup(details, owner)).status, 403);
   assert.equal((await lookup(details, free)).status, 403);
+  assert.equal((await lookup({ ...details, googleSearch: true }, free)).status, 403);
   assert.equal((await lookup({ ...details, year: "abc" }, premium)).status, 400);
   assert.equal((await identify({ plate: "TST1A23" })).status, 401);
   assert.equal((await identify({ plate: "TST1A23" }, free)).status, 403);

@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=114" />
+    <link rel="stylesheet" href="/styles.css?v=115" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -1142,6 +1142,11 @@
           Limpe a vareta, reinsira até o fim e confira se o nível está entre MÍN e MÁX.
           Se não houver vareta, siga o procedimento do fabricante.</small>
       </div>
+      <section id="garageOilGoogle" hidden>
+        <button type="button" class="button button-secondary" id="garageOilExpand">Ampliar com Google Search</button>
+        <div id="garageOilGoogleAnswer" role="status"></div>
+        <div id="garageOilSearchSuggestions"></div>
+      </section>
     </dialog>
     <dialog id="garageObdDialog" class="garage-calculator garage-obd-dialog" aria-labelledby="garageObdTitle">
       <header><h2 id="garageObdTitle">Códigos OBD2</h2><button id="closeGarageObd" type="button" aria-label="Fechar consulta OBD2">×</button></header>
@@ -1277,6 +1282,6 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=116"></script>
+    <script src="/app.js?v=117"></script>
   </body>
 </html>

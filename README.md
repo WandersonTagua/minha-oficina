@@ -146,14 +146,21 @@ consulta por chassi segue o serviço ativo na conta da APIBrasil.
 
 Para habilitar a busca online de óleo, configure `TAVILY_API_KEY` no servidor
 com uma chave do [plano gratuito do Tavily](https://www.tavily.com/pricing).
-Cada tentativa pode fazer até duas buscas básicas. Para Fiat e Volkswagen, a
-primeira consulta procura no site da montadora. Se faltar informação, a busca
-seguinte procura manuais identificados pelo ano e modelo. Para veículos com uma
+Cada tentativa pode fazer até duas buscas básicas. Para Chevrolet, Fiat, Ford e
+Volkswagen, a primeira consulta procura até seis resultados nos sites das montadoras.
+A pesquisa ampliada avalia até 12 resultados e seleciona até seis fontes adicionais
+para análise, priorizando menções à troca do filtro. Para veículos com uma
 cópia do manual já catalogada, o servidor pode solicitar a extração dos trechos
 técnicos dessa cópia ao Tavily.
 O servidor envia os trechos encontrados ao Gemini para análise usando
 `GEMINI_API_KEY` e mostra os links das fontes citadas. Placa e chassi ficam
 fora das duas chamadas.
+
+O botão **Ampliar com Google Search** faz uma busca separada usando a mesma
+chave do Gemini e o modelo `gemini-2.5-flash-lite`. O acesso depende da
+disponibilidade do modelo e da cota do projeto. Se a busca integrada não retornar
+uma resposta com fontes e sugestões, o app oferece um link para pesquisar
+no Google com os dados técnicos do veículo. A resposta original é preservada.
 
 No menu **Uso de APIs**, o dono acompanha por mês as chamadas ao Gemini, os
 tokens informados em `usageMetadata` e as respostas OBD2 reaproveitadas. A APIBrasil

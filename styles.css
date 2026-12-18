@@ -3170,7 +3170,12 @@ input[type="file"]::file-selector-button:hover {
 #garageOilChassisForm[hidden] { display: none; }
 #garageOilChassisField[hidden] { display: none; }
 #garageOilAnswer { white-space: pre-line; }
-#garageOilSources a { color: var(--garage-blue); }
+#garageOilSources a, #garageOilGoogle a { color: var(--garage-blue); }
+#garageOilGoogle { margin-top: 14px; overflow-wrap: anywhere; }
+#garageOilGoogle[hidden], #garageOilExpand[hidden] { display: none; }
+#garageOilGoogleAnswer:not(:empty) { margin-top: 12px; line-height: 1.45; }
+#garageOilGoogleAnswer p { white-space: pre-line; margin: 8px 0; }
+#garageOilSearchSuggestions { overflow-x: auto; }
 .garage-obd-status { margin: 10px 0 0; }
 .garage-obd-status:empty { margin: 0; }
 .garage-obd-status.is-error { color: #ffacb0; }
