@@ -4,6 +4,101 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const gol2009 = { brand: "VW", model: "GOL 1.0", year: "2009", engine: "999 cm³", fuel: "ALCOOL / GASOLINA" };
+
+test("Gol 2009 mantém a norma do manual e avisa das quantidades divergentes quando a busca não encontra o grupo 17", async (context) => {
+  process.env.GEMINI_API_KEY = "teste";
+  process.env.TAVILY_API_KEY = "teste";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  const searches = [];
+  let officialCapacity = "";
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    const request = JSON.parse(options.body);
+    if (url.endsWith("/search")) {
+      searches.push(request.query);
+      return Response.json({ results: !officialCapacity ? [] : [{
+        url: "https://www.vw.com.br/manual-gol-2009.pdf", title: "Manual Gol 2009", content: officialCapacity,
+      }] });
+    }
+    if (url.endsWith("/extract")) return Response.json({ results: [] });
+    const { searchResults } = JSON.parse(request.contents[0].parts[0].text);
+    const findings = officialCapacity
+      ? [{ field: "capacidade", value: "3,21 L", quote: officialCapacity, sourceId: 1 }]
+      : [{ field: "norma", value: "VW 502 00", quote: searchResults[0].excerpt, sourceId: 1 }];
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{
+      text: JSON.stringify({ status: "parcial", findings }),
+    }] } }] });
+  });
+  const lookup = () => researchEngineOil(gol2009, "gol-2009", async () => {});
+  const { body } = await lookup();
+  assert.match(searches[1], /capacidade de óleo do motor em litros/);
+  assert.equal(body.partial, true);
+  assert.match(body.text, /Norma: VW 502 00/);
+  assert.match(body.text, /Se for o Gol G5 1\.0/);
+  assert.match(body.text, /3,3 L com filtro/);
+  assert.match(body.text, /3,5 L.*sem indicação sobre o filtro/);
+  assert.match(body.text, /fontes divergem/);
+  assert.doesNotMatch(body.text, /Capacidade com troca do filtro:/);
+  assert.equal(body.sources.length, 3);
+
+  officialCapacity = "Quantidade de óleo do motor com troca do filtro: 3,21 L.";
+  const preferred = await lookup();
+  assert.equal(preferred.body.text, "Capacidade com troca do filtro: 3,21 L");
+  assert.equal(preferred.body.sources.length, 1);
+});
+
+test("referências do Gol G5 2009 exigem motor compatível e não dependem de consultas externas", async (context) => {
+  process.env.TAVILY_API_KEY = "";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  const requests = context.mock.method(globalThis, "fetch", () => assert.fail("consulta externa"));
+  const lookup = (changes) => researchEngineOil({ ...gol2009, ...changes }, "teste", async () => {});
+  const { body } = await lookup({ model: "VW/Gol G5", engine: "1.0 CCNA" });
+  assert.match(body.text, /Quantidades de referência para o Gol G5/);
+  assert.equal(body.partial, true);
+  assert.equal(body.verifiedManual, undefined);
+  for (const changes of [
+    { model: "Gol G4 1.0" }, { engine: "1.6" }, { model: "Gol", engine: "" },
+    { year: "2010" }, { model: "Golf 1.0" }, { fuel: "Diesel" },
+  ]) assert.equal((await lookup(changes)).status, 503);
+  assert.equal(requests.mock.callCount(), 0);
+});
+
+test("busca ampliada seleciona ficha técnica com modelo, motor e intervalo de anos compatíveis", async (context) => {
+  process.env.GEMINI_API_KEY = "teste";
+  process.env.TAVILY_API_KEY = "teste";
+  const modulePath = require.resolve("../oil-research");
+  delete require.cache[modulePath];
+  context.after(() => delete require.cache[modulePath]);
+  const { researchEngineOil } = require(modulePath);
+  const rows = ["Gol 1.0 2008–2012", "Golf 1.0 2008–2012", "Gol 1.6 2008–2012", "Gol 1.0 2011–2014"];
+  const quote = "Quantidade de óleo no cárter: 3,21 L.";
+  let titles;
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    const request = JSON.parse(options.body);
+    if (url.endsWith("/search")) return Response.json({ results: request.include_domains ? [] :
+      rows.map((row, i) => ({
+        title: "Ficha técnica " + row, url: "https://example.com/ficha/" + i, content: quote,
+      })) });
+    if (url.endsWith("/extract")) return Response.json({ results: [] });
+    const { searchResults } = JSON.parse(request.contents[0].parts[0].text);
+    titles = searchResults.map(({ title }) => title);
+    const findings = [{ field: "capacidade", value: "3,21 L", quote, sourceId: 1 }];
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{
+      text: JSON.stringify({ status: "parcial", findings }),
+    }] } }] });
+  });
+  const { body } = await researchEngineOil({ ...gol2009, year: "2010" }, "teste-ficha", async () => {});
+  assert.deepEqual(titles, ["Ficha técnica Gol 1.0 2008–2012"]);
+  assert.match(body.text, /Quantidade de referência: 3,21 L/);
+  assert.doesNotMatch(body.text, /Capacidade com troca do filtro/);
+});
+
 test("indica quantidade como referência quando a fonte não esclarece a troca do filtro", async (context) => {
   process.env.GEMINI_API_KEY = "chave-teste";
   process.env.TAVILY_API_KEY = "chave-teste";
