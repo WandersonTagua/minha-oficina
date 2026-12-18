@@ -2625,6 +2625,29 @@ function createCompactRunningService(service, card, finishPanel) {
   const subtitle = [service.acceptance?.vehicleOwnerName, service.vehicle?.color, mileage].filter(Boolean).join(" · ");
   if (subtitle) main.append(createElement("small", "service-meta", subtitle));
   heading.append(main);
+  if (state.user?.role === "autonomous") {
+    const remove = createHistoryAction("Excluir ordem", `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg>`, "garage-running-delete");
+    remove.setAttribute("aria-label", `Excluir ordem de serviço ${service.plate || service.title}`);
+    remove.addEventListener("click", async () => {
+      if (remove.disabled || !window.confirm(`Excluir definitivamente a ordem ${service.plate || service.title}? Os dados e as fotos desta ordem serão apagados.`)) return;
+      const user = state.user;
+      remove.disabled = true;
+      try {
+        await api(`/api/services/${encodeURIComponent(service.id)}/open`, { method: "DELETE", body: JSON.stringify({}) });
+        if (state.user !== user) return;
+        state.services.mine = state.services.mine.filter((item) => item.id !== service.id);
+        renderEmployeeServices({ replaceServiceId: service.id });
+        showToast("Ordem de serviço excluída.");
+        void refreshServices();
+      } catch (error) {
+        if (state.user === user) {
+          showToast(error.message);
+          if ([404, 409].includes(error.status)) void refreshServices();
+        }
+      } finally { remove.disabled = false; }
+    });
+    heading.append(remove);
+  }
   const started = service.timeLog?.startedAt || service.acceptedAt || service.createdAt;
   const details = createElement("details", "garage-running-details");
   const summary = createElement("summary", "");

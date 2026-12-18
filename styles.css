@@ -3221,6 +3221,8 @@ input[type="file"]::file-selector-button:hover {
 .garage-running-vehicle { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
 .garage-running-vehicle strong { font-size: 14px; }
 .garage-running-vehicle small { line-height: 1.4; }
+.garage-running-delete { margin-left: auto; flex: 0 0 40px; width: 40px; height: 40px; color: #ef8790; }
+.garage-running-delete svg { width: 19px; height: 19px; }
 .garage-running-plate { flex: 0 0 auto; display: grid; min-width: 54px; overflow: hidden; border: 1px solid #a5bded; border-radius: 4px; background: #f5f8ff; color: #18233b; text-align: center; }
 .garage-running-plate span { padding: 1px 3px; background: #2357ce; color: #fff; font-size: 7px; font-weight: 800; letter-spacing: .06em; }
 .garage-running-plate strong { padding: 2px 4px; font-size: 11px; letter-spacing: .04em; }

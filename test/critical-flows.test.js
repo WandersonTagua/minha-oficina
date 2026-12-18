@@ -672,6 +672,13 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(service.acceptance.vehicleOwnerName, "Cliente Fictício");
     assert.equal(service.platePhoto, order.platePhoto);
     assert.equal((await start(order)).body.mine.length, 1);
+    const canceled = await start({ ...order, requestId: "ordem-desistencia", plate: "DEF2G34" });
+    const canceledId = canceled.body.mine.find((item) => item.plate === "DEF2G34").id;
+    const deleteOpen = (id, cookie) => request(baseUrl, `/api/services/${id}/open`, { method: "DELETE", cookie, body: {} });
+    assert.equal((await deleteOpen(canceledId, second.cookie)).response.status, 404);
+    assert.equal((await deleteOpen(canceledId, first.cookie)).response.status, 200);
+    assert.equal((await deleteOpen(canceledId, first.cookie)).response.status, 404);
+    assert.equal((await request(baseUrl, "/api/services", { cookie: first.cookie })).body.mine.some((item) => item.id === service.id), true);
     const pdfPath = `/api/services/${service.id}/pdf`;
     const getPdf = (cookie) => fetch(`${baseUrl}${pdfPath}`, {
       headers: cookie ? { Cookie: cookie } : {},
@@ -695,6 +702,7 @@ test("fluxos críticos da oficina", async (context) => {
       { description: "Troca de pastilhas de freio", amount: "50,40" },
     ] });
     assert.equal(finished.body.history[0].status, "finished");
+    assert.equal((await deleteOpen(service.id, first.cookie)).response.status, 409);
     assert.equal(finished.body.history[0].platePhoto, order.platePhoto);
     await autonomousTest.test("o histórico pagina antes de baixar as fotos e preserva o acesso da conta", async () => {
       const overview = await request(baseUrl, "/api/services", {

@@ -2540,7 +2540,7 @@ async function handleApi(request, response, pathname) {
   if (context.user.role === "autonomous" && pathname !== "/api/auth/change-password"
     && pathname !== "/api/vehicles/lookup" && pathname !== "/api/services" && pathname !== "/api/obd/explain"
     && pathname !== "/api/mechanical-tom/sponsor" && pathname !== "/api/vehicles/oil" && pathname !== "/api/vehicles/oil/chassis"
-    && !/^\/api\/services\/(?:start|sales|records|suggestions|[^/]+\/(?:update|finish|history|pdf|photos\/[^/]+))$/.test(pathname)) {
+    && !/^\/api\/services\/(?:start|sales|records|suggestions|[^/]+\/(?:update|finish|history|open|pdf|photos\/[^/]+))$/.test(pathname)) {
     sendJson(response, 403, { error: "Função indisponível para mecânicos autônomos." });
     return;
   }
@@ -3671,7 +3671,8 @@ async function handleApi(request, response, pathname) {
     const isFinish = request.method === "POST" && action === "finish";
     const isHistoryEdit = request.method === "PATCH" && action === "history";
     const isHistoryDelete = request.method === "DELETE" && pathname === `/api/services/${id}/history`;
-    const writesService = isFinish || isHistoryEdit || isHistoryDelete;
+    const isOpenDelete = request.method === "DELETE" && pathname === `/api/services/${id}/open`;
+    const writesService = isFinish || isHistoryEdit || isHistoryDelete || isOpenDelete;
     const serviceBody = writesService ? await readJsonBody(request) : null;
     if (writesService) context.store = await readStore();
     const service = (context.store.services || []).find((item) => item.id === id);
@@ -3732,6 +3733,18 @@ async function handleApi(request, response, pathname) {
         "Cache-Control": "private, no-store",
       });
       response.end(pdf);
+      return;
+    }
+
+    if (isOpenDelete) {
+      if (!service.autonomous || service.status !== "running") {
+        sendJson(response, 409, { error: "A ordem não está mais em andamento. Atualize a tela para conferir." });
+        return;
+      }
+      context.store.services = context.store.services.filter((item) => item.id !== id);
+      recordAudit(context.store, context.user, "service.open_deleted", { targetId: id });
+      await writeStore(context.store);
+      sendJson(response, 200, { ok: true });
       return;
     }
 
@@ -4187,7 +4200,8 @@ async function handleApiRequest(request, response, pathname) {
   const method = request.method;
   const retrySave = Boolean(postgresStorage) && (
     (method === "POST" && /^\/api\/(?:attendance\/check-(?:in|out)|services(?:\/start|\/[^/]+\/(?:accept|reject|update|resume|pause-approval|approve|finish))?)$/.test(pathname)) ||
-    (["PATCH", "DELETE"].includes(method) && /^\/api\/services\/[^/]+\/history$/.test(pathname))
+    (["PATCH", "DELETE"].includes(method) && /^\/api\/services\/[^/]+\/history$/.test(pathname)) ||
+    (method === "DELETE" && /^\/api\/services\/[^/]+\/open$/.test(pathname))
   );
   if (!retrySave) return handleApi(request, response, pathname);
   for (let attempt = 0; ; attempt += 1) {

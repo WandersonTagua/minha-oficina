@@ -2,6 +2,7 @@ const tvState = {
   settings: null,
   playlistIndex: 0,
   mediaTimer: null,
+  settingsRequest: null,
 };
 
 const tvElements = {
@@ -141,8 +142,20 @@ function advanceMedia(delay) {
 }
 
 async function loadTvSettings() {
+  if (document.hidden || tvState.settingsRequest) return tvState.settingsRequest;
+  const request = fetchTvSettings();
+  tvState.settingsRequest = request;
+  try {
+    await request;
+  } finally {
+    if (tvState.settingsRequest === request) tvState.settingsRequest = null;
+  }
+}
+
+async function fetchTvSettings() {
   try {
     const response = await fetch(`/api/tv${window.location.search}`, { cache: "no-store" });
+    if (!response.ok) throw new Error("Painel indisponível");
     const { tv, organization } = await response.json();
     const previousPlaylist = JSON.stringify(tvState.settings?.playlist || []);
     const nextPlaylist = JSON.stringify(tv.playlist || []);
@@ -160,4 +173,7 @@ async function loadTvSettings() {
 
 loadTvSettings();
 setInterval(loadTvSettings, 10_000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void loadTvSettings();
+});
 tvElements.fullscreenButton.addEventListener("click", toggleFullscreen);
