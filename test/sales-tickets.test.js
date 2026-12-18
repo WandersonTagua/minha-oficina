@@ -10,19 +10,32 @@ const sales = [
   { id: "e", finishedOn: "2025-12-31", chargedAmountCents: 4001 },
 ];
 
-test("ticket diário soma o mesmo dia, ignora dias sem valor e inclui zero informado", () => {
+test("ticket diário agrupa ordens do mesmo dia e ignora dias sem vendas ou só com zeros", () => {
   const { rows, averageCents, maxCents } = groupSalesTickets(sales, "day");
   assert.deepEqual(rows.map(row => [row.day, row.count, row.cents]), [
-    ["2026-01-05", 2, 15000], ["2026-01-03", 1, 0], ["2025-12-31", 1, 4001],
+    ["2026-01-05", 2, 15000], ["2025-12-31", 1, 4001],
   ]);
-  assert.equal(averageCents, 6334);
+  assert.equal(averageCents, 9501);
   assert.equal(maxCents, 15000);
 });
 
-test("por serviço considera cada ordem com valor, mesmo que tenha o mesmo título", () => {
-  const { rows, averageCents } = groupSalesTickets(sales, "service");
-  assert.deepEqual(rows.map(row => row.cents), [10000, 5000, 0, 4001]);
-  assert.equal(averageCents, 4750);
+test("por serviço calcula a média sem gerar a lista nem contar ordens zeradas", () => {
+  const { rows, averageCents, divisor } = groupSalesTickets(sales, "service");
+  assert.deepEqual(rows, []);
+  assert.equal(divisor, 3);
+  assert.equal(averageCents, 6334);
+});
+
+test("ordens zeradas não contam em períodos com vendas nem criam novos períodos", () => {
+  const report = [sales[0], { ...sales[0], chargedAmountCents: 0 }, { ...sales[3], finishedOn: "2025-10-01" }];
+  const original = structuredClone(report);
+  for (const unit of ["day", "week", "month", "service"]) {
+    const result = groupSalesTickets(report, unit);
+    assert.equal(result.divisor, 1);
+    assert.equal(result.averageCents, 10000);
+    if (unit !== "service") assert.equal(result.rows[0].count, 1);
+  }
+  assert.deepEqual(report, original);
 });
 
 test("semana começa na segunda e atravessa a virada do ano, mês respeita o calendário", () => {
@@ -38,8 +51,8 @@ test("semana começa na segunda e atravessa a virada do ano, mês respeita o cal
 
 test("período vazio ou sem valores não apresenta média fictícia", () => {
   for (const unit of ["day", "service", "week", "month"]) {
-    for (const input of [[], [sales[2]]]) {
-      assert.deepEqual(groupSalesTickets(input, unit), { rows: [], averageCents: null, maxCents: 0 });
+    for (const input of [[], [sales[2]], [sales[3]], [sales[2], sales[3]]]) {
+      assert.deepEqual(groupSalesTickets(input, unit), { rows: [], divisor: 0, averageCents: null, maxCents: 0 });
     }
   }
 });

@@ -3242,7 +3242,6 @@ function resetSalesTickets() {
 
 function ticketRowLabel(row, unit) {
   const date = new Date(row.day + "T00:00:00Z");
-  if (unit === "service") return `${formatCalendarDate(row.day)} · ${row.title}`;
   if (unit === "month") return date.toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
   if (unit === "week") {
     date.setUTCDate(date.getUTCDate() + 6);
@@ -3264,9 +3263,7 @@ function renderTicketPage(offset) {
   for (const row of rows.slice(offset, end)) {
     const item = createElement("li");
     const label = createElement("span", "", ticketRowLabel(row, unit));
-    if (unit !== "service") {
-      label.append(createElement("small", "", ` · ${row.count} ${row.count === 1 ? "ordem" : "ordens"}`));
-    }
+    label.append(createElement("small", "", ` · ${row.count} ${row.count === 1 ? "ordem" : "ordens"}`));
     const bar = createElement("progress");
     bar.max = maxCents || 1;
     bar.value = row.cents;
@@ -3287,15 +3284,16 @@ function showTicketChart(unit) {
   }
   const data = unit === "day" ? ticketReport.daily : groupSalesTickets(ticketReport.services, unit);
   ticketChart = { ...data, unit };
-  const size = data.rows.length;
+  const size = data.divisor;
   const [one, many] = ticketUnits[unit];
   const divisor = `${size} ${size === 1 ? one : many}${unit === "service" ? "" : " com vendas"}`;
   document.getElementById("ticketAverageLabel").textContent = `Média por ${one}`;
   document.getElementById("ticketAverage").textContent = size ? formatCurrency(data.averageCents / 100) : "—";
   document.getElementById("ticketFormula").textContent = size
     ? `${formatCurrency(ticketReport.totalCents / 100)} ÷ ${divisor}`
-    : "Nenhuma ordem com valor informado neste período.";
-  document.getElementById("ticketChartTitle").textContent = size ? `Valor por ${one}` : "";
+    : "Nenhuma ordem com valor diferente de zero neste período.";
+  document.getElementById("ticketDetails").hidden = !data.rows.length;
+  document.getElementById("ticketChartTitle").textContent = data.rows.length ? `Valor por ${one}` : "";
   renderTicketPage(0);
 }
 
@@ -3370,8 +3368,7 @@ async function searchAutonomousSales(event) {
     const report = await api(`/api/services/sales?${params}`, { signal: search.signal, cache: "no-store" });
     if (state.user !== user || salesSearch !== search) return;
     const count = report.services.length;
-    const services = report.services.map(({ id, finishedOn, chargedAmountCents, title, vehicle }) =>
-      ({ id, finishedOn, chargedAmountCents, title: title || vehicle?.model }));
+    const services = report.services.map(({ finishedOn, chargedAmountCents }) => ({ finishedOn, chargedAmountCents }));
     const daily = groupSalesTickets(services, "day");
     ticketReport = { from, to, services, daily, totalCents: report.totalCents };
     ticketButton.disabled = false;

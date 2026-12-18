@@ -1109,12 +1109,14 @@
         <strong id="ticketAverage"></strong>
         <small id="ticketFormula"></small>
       </div>
-      <div class="ticket-chart-heading"><h3 id="ticketChartTitle"></h3><small id="ticketRange" aria-live="polite"></small></div>
-      <ol id="ticketChart" aria-labelledby="ticketChartTitle"></ol>
-      <footer id="ticketPagination" hidden>
-        <button type="button" id="ticketPrevious">← Anterior</button>
-        <button type="button" id="ticketNext">Próxima →</button>
-      </footer>
+      <div id="ticketDetails" hidden>
+        <div class="ticket-chart-heading"><h3 id="ticketChartTitle"></h3><small id="ticketRange" aria-live="polite"></small></div>
+        <ol id="ticketChart" aria-labelledby="ticketChartTitle"></ol>
+        <footer id="ticketPagination" hidden>
+          <button type="button" id="ticketPrevious">← Anterior</button>
+          <button type="button" id="ticketNext">Próxima →</button>
+        </footer>
+      </div>
     </dialog>
     <dialog id="serviceHistoryEditor" class="garage-calculator service-history-editor" aria-labelledby="serviceHistoryEditorTitle">
       <header><h2 id="serviceHistoryEditorTitle">Editar serviço</h2><button type="button" data-close-history-editor aria-label="Fechar edição">×</button></header>
@@ -1312,7 +1314,7 @@
     </section>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/sales-tickets.js?v=1"></script>
-    <script src="/app.js?v=119"></script>
+    <script src="/sales-tickets.js?v=2"></script>
+    <script src="/app.js?v=120"></script>
   </body>
 </html>
