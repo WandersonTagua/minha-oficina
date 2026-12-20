@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=117" />
+    <link rel="stylesheet" href="/styles.css?v=118" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -1100,15 +1100,22 @@
       </header>
       <div class="ticket-options" role="group" aria-label="Agrupar vendas por">
         <button type="button" data-ticket-unit="day" aria-pressed="true">Dia</button>
-        <button type="button" data-ticket-unit="service" aria-pressed="false">Serviço</button>
         <button type="button" data-ticket-unit="week" aria-pressed="false">Semana</button>
         <button type="button" data-ticket-unit="month" aria-pressed="false">Mês</button>
+        <button type="button" data-ticket-unit="service" aria-pressed="false">Serviço</button>
       </div>
       <div class="ticket-summary" aria-live="polite">
-        <span id="ticketAverageLabel"></span>
+        <div class="ticket-kpi-head"><span id="ticketAverageLabel"></span><small id="ticketComparison" hidden></small></div>
         <strong id="ticketAverage"></strong>
         <small id="ticketFormula"></small>
       </div>
+      <section id="ticketAnalytics" hidden>
+        <div class="ticket-plot"><div class="ticket-plot-head"><b id="ticketPlotTitle"></b><small>🟦 Melhor　┄ Média</small></div>
+        <output id="ticketPoint"></output><div class="ticket-scroll"><div id="ticketColumns"></div></div></div>
+        <div id="ticketStats"></div>
+      </section>
+      <small id="ticketNote"></small>
+      <button type="button" id="ticketFull">Ver detalhamento completo　›</button>
     </dialog>
     <dialog id="serviceHistoryEditor" class="garage-calculator service-history-editor" aria-labelledby="serviceHistoryEditorTitle">
       <header><h2 id="serviceHistoryEditorTitle">Editar serviço</h2><button type="button" data-close-history-editor aria-label="Fechar edição">×</button></header>
@@ -1307,6 +1314,6 @@
 
     <div class="toast" id="toast" role="status"></div>
     <script src="/sales-tickets.js?v=2"></script>
-    <script src="/app.js?v=121"></script>
+    <script src="/app.js?v=122"></script>
   </body>
 </html>

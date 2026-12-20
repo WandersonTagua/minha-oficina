@@ -3237,6 +3237,102 @@ function resetSalesTickets() {
   }
 }
 
+const ticketMoney = cents => formatCurrency(cents / 100);
+const ticketMonthName = day => new Date(day + "T12:00:00Z").toLocaleString("pt-BR", { month: "short", timeZone: "UTC" }).replace(".", "");
+function ticketCategory(service) {
+  const text = (service.serviceItems?.[0]?.description || service.title || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const [pattern, name] of [[/suspens|coxim|amortec/, "Suspensão"], [/alinha|balance|pneu|camber/, "Rodas"], [/freio|pastilha|disco/, "Freios"], [/oleo|filtro/, "Óleo e filtros"], [/motor|injec|vela/, "Motor"], [/eletric|bateria|alternador/, "Elétrica"]]) {
+    if (pattern.test(text)) return name;
+  }
+  return "Outros";
+}
+function drawTicketAnalytics(unit, data) {
+  const report = ticketReport;
+  const money = ticketMoney;
+  const analytics = document.getElementById("ticketAnalytics");
+  const columns = document.getElementById("ticketColumns");
+  const stats = document.getElementById("ticketStats");
+  const badge = document.getElementById("ticketComparison");
+  columns.replaceChildren();
+  stats.replaceChildren();
+  badge.hidden = true;
+  let rows = data.rows.slice().reverse().map(row => ({...row, label: row.day.slice(-2), detail: formatCalendarDate(row.day)}));
+  let average = data.averageCents;
+  let title = "Evolução diária (" + rows.length + " dias com vendas)";
+  if (unit === "service") {
+    title = "Ticket médio por categoria de serviço";
+    document.getElementById("ticketAverageLabel").textContent = "Ticket por ordem";
+    const categories = new Map();
+    for (const service of report.services) {
+      if (!service.chargedAmountCents) continue;
+      const label = ticketCategory(service);
+      const row = categories.get(label) || { label, detail: label, cents: 0, count: 0 };
+      row.cents += service.chargedAmountCents;
+      row.count++;
+      categories.set(label, row);
+    }
+    rows = Array.from(categories.values(), row => ({...row, cents: Math.round(row.cents / row.count)}));
+  } else if (unit === "week") {
+    title = "Faturamento por semana";
+    rows.forEach((row,i) => {row.label = "Sem " + (i+1);row.detail = "Semana de " + row.detail;});
+  } else if (unit === "month") {
+    const history = [...report.services, ...(report.history || [])].filter(s => s.finishedOn >= report.startMonth);
+    const monthly = groupSalesTickets(history,"month");
+    average = monthly.averageCents;
+    rows = monthly.rows.slice().reverse().map(row => ({...row,label:ticketMonthName(row.day),detail:ticketMonthName(row.day)+" "+row.day.slice(0,4)}));
+    title = report.history ? "Comparativo dos últimos 6 meses" : "Faturamento mensal";
+    document.getElementById("ticketAverage").textContent = average === null ? "—" : money(average);
+    if(rows.length) document.getElementById("ticketFormula").textContent = money(rows.reduce((a,r)=>a+r.cents,0))+" ÷ "+rows.length+" mês(es) com vendas";
+  }
+  const prior = report.history?.filter(s=>s.finishedOn.slice(0,7)===report.previousMonth);
+  if(prior?.length && average !== null){
+    const reference=groupSalesTickets(prior,unit).averageCents;
+    if(reference>0){
+      const change=(average/reference-1)*100;
+      badge.textContent=change.toLocaleString("pt-BR",{signDisplay:"always",maximumFractionDigits:1})+"% vs. "+ticketMonthName(report.previousMonth+"-01");
+      badge.hidden=false;
+    }
+  }
+  analytics.hidden = !rows.length;
+  document.getElementById("ticketNote").textContent = "Ordens sem faturamento ficam fora da média.";
+  if (!rows.length) return;
+  document.getElementById("ticketPlotTitle").textContent = title;
+  const high=rows.reduce((a,b)=>a.cents>=b.cents?a:b), low=rows.reduce((a,b)=>a.cents<=b.cents?a:b);
+  const count=rows.reduce((a,b)=>a+b.count,0);
+  const select=row=>{document.getElementById("ticketPoint").textContent=(row===high?"Pico · ":"")+row.detail+"　 "+money(row.cents)+" · "+row.count+" OS";};
+  columns.style.setProperty("--average-position",(average/high.cents*100)+"%");
+  for (const row of rows){
+    const bar=createElement("button",row===high?"peak":"","");
+    bar.type="button";
+    bar.style.setProperty("--height",(row.cents/high.cents*100)+"%");
+    bar.append(createElement("i"),createElement("small","",row.label));
+    bar.setAttribute("aria-label",row.detail+" · "+money(row.cents)+" · "+row.count+" OS");
+    for(const event of ["focus","pointerenter","click"]) bar.addEventListener(event,()=>select(row));
+    columns.append(bar);
+  }
+  select(high);
+  for (const [label,value,detail] of [["Maior",money(high.cents),high.detail],["Menor",money(low.cents),low.detail],[unit==="service"?"Volume":"Ordens",count+" OS",unit==="service"?rows.length+" categorias":(count/rows.length).toLocaleString("pt-BR",{maximumFractionDigits:1})+" por "+ticketUnits[unit][0]]]){
+    const card=createElement("div");
+    card.append(createElement("small","",label),createElement("strong","",value),createElement("small","",detail));
+    stats.append(card);
+  }
+}
+async function loadTicketComparison(report) {
+  if(report.history || report.loading) return;
+  report.loading=true;
+  const end=new Date(report.from+"T12:00:00Z");
+  end.setUTCDate(end.getUTCDate()-1);
+  const start=report.startMonth < report.previousMonth+"-01" ? report.startMonth : report.previousMonth+"-01";
+  try {
+    const result=await api("/api/services/sales?"+new URLSearchParams({from:start,to:end.toISOString().slice(0,10)}),{cache:"no-store"});
+    if(ticketReport!==report)return;
+    report.history=result.services;
+    if(ticketDialog.open)showTicketChart(ticketDialog.querySelector('[aria-pressed="true"]').dataset.ticketUnit);
+  } catch { /* O resumo do período continua disponível. */ }
+  finally {report.loading=false;}
+}
+document.getElementById("ticketFull").addEventListener("click",()=>{ticketDialog.close();document.getElementById("autonomousSalesResults").focus();document.getElementById("autonomousSalesResults").scrollIntoView({block:"start"});});
+
 function showTicketChart(unit) {
   if (!ticketReport) return;
   for (const option of ticketDialog.querySelectorAll("[data-ticket-unit]")) {
@@ -3251,6 +3347,7 @@ function showTicketChart(unit) {
   document.getElementById("ticketFormula").textContent = size
     ? `${formatCurrency(ticketReport.totalCents / 100)} ÷ ${divisor}`
     : "Nenhuma ordem com valor diferente de zero neste período.";
+  drawTicketAnalytics(unit,data);
 }
 
 ticketButton.addEventListener("click", () => {
@@ -3258,6 +3355,7 @@ ticketButton.addEventListener("click", () => {
   document.getElementById("salesTicketPeriod").textContent = document.getElementById("garageSalesPeriod").textContent;
   showTicketChart("day");
   ticketDialog.showModal();
+  void loadTicketComparison(ticketReport);
   ticketDialog.scrollTop = 0;
 });
 document.getElementById("salesTicketClose").addEventListener("click", () => ticketDialog.close());
@@ -3322,9 +3420,13 @@ async function searchAutonomousSales(event) {
     const report = await api(`/api/services/sales?${params}`, { signal: search.signal, cache: "no-store" });
     if (state.user !== user || salesSearch !== search) return;
     const count = report.services.length;
-    const services = report.services.map(({ finishedOn, chargedAmountCents }) => ({ finishedOn, chargedAmountCents }));
+    const services = report.services;
     const daily = groupSalesTickets(services, "day");
-    ticketReport = { services, daily, totalCents: report.totalCents };
+    const sixMonths = new Date(to.slice(0,7)+"-01T12:00:00Z");
+    sixMonths.setUTCMonth(sixMonths.getUTCMonth()-5);
+    const previous = new Date(from.slice(0,7)+"-01T12:00:00Z");
+    previous.setUTCMonth(previous.getUTCMonth()-1);
+    ticketReport = { startMonth:sixMonths.toISOString().slice(0,10), previousMonth:previous.toISOString().slice(0,7), from, to, services, daily, totalCents: report.totalCents };
     ticketButton.disabled = false;
     document.getElementById("garageSalesRevenue").textContent = formatCurrency(report.totalCents / 100);
     document.getElementById("garageSalesTicket").textContent =
