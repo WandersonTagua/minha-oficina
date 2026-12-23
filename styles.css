@@ -1088,54 +1088,6 @@ input[type="file"]::file-selector-button:hover {
   min-width: 0;
 }
 
-.service-item-suggestions {
-  max-height: min(240px, 40dvh);
-  margin: 7px 0 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-  border: 1px solid var(--garage-line, var(--slate-200));
-  border-radius: 10px;
-  background: var(--garage-panel, var(--surface));
-}
-
-.service-item-suggestions li + li {
-  border-top: 1px solid var(--garage-line, var(--slate-200));
-}
-
-.service-item-suggestion {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 9px 12px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.875rem;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.service-item-suggestion:is(:hover, :focus-visible) {
-  background: var(--garage-bg, var(--blue-100));
-}
-
-.service-item-suggestion:focus-visible {
-  outline: 2px solid var(--garage-blue, var(--blue-600));
-  outline-offset: -2px;
-}
-
-.service-item-suggestion-price {
-  flex: none;
-  color: var(--garage-muted, var(--slate-700));
-  white-space: nowrap;
-}
-
 .service-response-form .service-submit-status {
   margin: 0;
   color: var(--garage-text, var(--slate-900));

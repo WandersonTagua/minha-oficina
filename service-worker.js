@@ -1,12 +1,12 @@
 const CACHE_PREFIX = "minha-oficina-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v130`;
+const CACHE_NAME = `${CACHE_PREFIX}v131`;
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/styles.css?v=118",
+  "/styles.css?v=119",
   "/styles.css?v=46",
   "/sales-tickets.js?v=2",
-  "/app.js?v=122",
+  "/app.js?v=123",
   "/tv",
   "/tv.html",
   "/tv.css?v=46",

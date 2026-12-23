@@ -2698,7 +2698,6 @@ function addAutonomousServiceItems(form, items) {
           <input name="description" maxlength="140" placeholder="Ex.: Troca de amortecedores traseiros"
             autocomplete="off" required />
         </label>
-        <ul class="service-item-suggestions" aria-label="Sugestões de serviços anteriores" hidden></ul>
       </div>
       <label class="field"><span>Valor (R$)</span>
         <input name="amount" type="text" inputmode="decimal" maxlength="12" pattern="[0-9]{1,9}([.,][0-9]{1,2})?"
@@ -2708,66 +2707,8 @@ function addAutonomousServiceItems(form, items) {
     `;
     const input = row.querySelector('[name="description"]');
     const amount = row.querySelector('[name="amount"]');
-    const descriptionField = row.querySelector(".service-item-description");
-    const suggestions = descriptionField.querySelector(".service-item-suggestions");
     input.defaultValue = description;
     if (Number.isSafeInteger(amountCents)) amount.defaultValue = (amountCents / 100).toFixed(2).replace(".", ",");
-    let suggestionTimer;
-    let suggestionRequest;
-    function closeSuggestions() {
-      clearTimeout(suggestionTimer);
-      suggestionRequest?.abort();
-      suggestions.hidden = true;
-      suggestions.replaceChildren();
-    }
-    async function showSuggestions() {
-      const query = input.value.trim();
-      if (query.length < 2 || state.user?.role !== "autonomous") return;
-      const controller = new AbortController();
-      suggestionRequest = controller;
-      let matches;
-      try {
-        ({ items: matches } = await api(`/api/services/suggestions?q=${encodeURIComponent(query)}`, { signal: controller.signal }));
-      } catch {
-        return;
-      }
-      if (controller.signal.aborted || !input.isConnected || input.value.trim() !== query) return;
-      for (const item of matches) {
-        const option = document.createElement("li");
-        const button = createElement("button", "service-item-suggestion");
-        button.type = "button";
-        button.append(
-          createElement("span", "", item.description),
-          createElement("span", "service-item-suggestion-price", formatCurrency(item.amountCents / 100)),
-        );
-        button.addEventListener("pointerdown", (event) => event.preventDefault());
-        button.addEventListener("click", () => {
-          input.value = item.description;
-          amount.value = (item.amountCents / 100).toFixed(2).replace(".", ",");
-          updateTotal();
-          amount.focus();
-          closeSuggestions();
-        });
-        option.append(button);
-        suggestions.append(option);
-      }
-      suggestions.hidden = !matches.length;
-    }
-    const scheduleSuggestions = () => {
-      closeSuggestions();
-      suggestionTimer = setTimeout(showSuggestions, 200);
-    };
-    input.addEventListener("input", scheduleSuggestions);
-    input.addEventListener("focus", scheduleSuggestions);
-    descriptionField.addEventListener("focusout", (event) => {
-      if (!descriptionField.contains(event.relatedTarget)) closeSuggestions();
-    });
-    descriptionField.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || suggestions.hidden) return;
-      event.preventDefault();
-      input.focus();
-      closeSuggestions();
-    });
     row.querySelector("[data-remove-service-item]").addEventListener("click", () => {
       if (rows.children.length === 1) return;
       row.remove();
