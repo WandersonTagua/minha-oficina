@@ -4162,3 +4162,12 @@ input[type="file"]::file-selector-button:hover {
 #ticketStats small:first-child { text-transform:uppercase; font-weight:bold; font-size:10px; }
 #ticketNote { display:block; margin:12px 0; }
 #ticketFull { width:100%; border-radius:10px; border:1px solid var(--garage-line); color:var(--garage-blue); background:var(--garage-bg); padding:12px; font-weight:bold; }
+
+/* Evita a ampliação automática ao editar campos em navegadores móveis. */
+@media (max-width: 768px) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="hidden"], [type="file"], [type="button"], [type="submit"], [type="reset"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
