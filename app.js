@@ -1551,7 +1551,7 @@ function setupRoleUi() {
   document.querySelector("#autonomousPlanLabel").textContent = state.user?.autonomousPlan === "premium"
     ? "Plano Premium"
     : "Plano grátis";
-  document.querySelector("#autonomousHistorySearch").hidden = role !== "autonomous";
+  document.querySelector("#autonomousHistorySearch").hidden = !["autonomous", "employee"].includes(role);
   document.querySelector('[data-section="attendance"]').style.order = role === "employee" ? "-1" : "";
   document.querySelector('[data-section="inventory"]').style.order = role === "employee" ? "1" : "";
 
@@ -2346,7 +2346,7 @@ function createServiceRecordsPager(list, input, render, requiresPlate = false) {
     const user = state.user;
     if (!user || !section.classList.contains("active")) return;
     if (requiresPlate ? !isOperationalRole(user.role) : !["employee", "autonomous"].includes(user.role)) return;
-    const search = (requiresPlate || user.role === "autonomous") && input ? input.value.trim() : "";
+    const search = input ? input.value.trim() : "";
     if (query !== search) {
       query = search;
       target = 1;

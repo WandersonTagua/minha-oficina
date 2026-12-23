@@ -3851,8 +3851,8 @@ input[type="file"]::file-selector-button:hover {
     align-items: end;
   }
 }
-.garage-ui .garage-history-search { position: relative; margin-bottom: 14px; }
-.garage-ui .garage-history-search svg {
+:is(.garage-ui, .workshop-mechanic) .garage-history-search { position: relative; margin-bottom: 14px; }
+:is(.garage-ui, .workshop-mechanic) .garage-history-search svg {
   position: absolute;
   top: 50%;
   left: 12px;
@@ -3864,7 +3864,7 @@ input[type="file"]::file-selector-button:hover {
   stroke: currentColor;
   stroke-width: 1.8;
 }
-.garage-ui .garage-history-search input {
+:is(.garage-ui, .workshop-mechanic) .garage-history-search input {
   --field-bg: var(--garage-panel);
   width: 100%;
   min-height: 44px;

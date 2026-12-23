@@ -537,6 +537,11 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal((await request(baseUrl, route, { cookie: managerCookie })).response.status, 403);
     const colleague = await login(baseUrl, "henrique@mecanico.teste", "12345678");
     assert.equal((await request(baseUrl, route, { cookie: colleague.cookie })).body.totalCents, 0);
+    const searchTerm = encodeURIComponent(order.plate);
+    const history = await request(baseUrl, `/api/services/records?q=${searchTerm}`, { cookie: mechanicCookie });
+    assert.deepEqual(history.body.services.map((service) => service.id), [serviceId]);
+    const colleagueHistory = await request(baseUrl, `/api/services/records?q=${searchTerm}`, { cookie: colleague.cookie });
+    assert.deepEqual(colleagueHistory.body.services, []);
     const shopServices = await request(baseUrl, "/api/services", { cookie: managerCookie });
     assert.equal(shopServices.body.all.find((service) => service.id === serviceId).chargedAmountCents, undefined);
   });
