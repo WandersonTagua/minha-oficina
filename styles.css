@@ -4171,3 +4171,31 @@ input[type="file"]::file-selector-button:hover {
     font-size: 16px !important;
   }
 }
+
+.counter-customers { padding: 18px; margin-bottom: 16px; }
+.counter-customers h3 { margin: 0 0 12px; }
+.counter-customer-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.counter-customer-form:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 16px; align-items: end; }
+#customerResult:not(:empty) { margin-top: 14px; }
+#homeSection .dispatch-grid > .dispatch-card:has(#activeServicesList) { order: 5; }
+#homeSection .dispatch-form-card { order: 2; }
+#homeSection .dispatch-search-card { order: 6; }
+
+/* Mostra a execução depois do formulário de despacho. */
+#homeSection .dispatch-grid .dispatch-form-card { order: 2; }
+#homeSection .dispatch-grid > .dispatch-card:has(#activeServicesList) { order: 3; grid-column: 1 / -1; }
+#homeSection .dispatch-grid .dispatch-search-card { order: 4; }
+
+#managementForm { padding: 16px; margin: 14px 0; }
+#managementResults { display: grid; gap: 14px; }
+#managementResults > .card { padding: 18px; }
+#managementResults h3 { margin: 0 0 12px; }
+.management-mechanic { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 12px 0; }
+.management-mechanic progress { grid-column: 1 / -1; width: 100%; }
+
+.cashier-panel { padding: 18px; margin: 16px 0; }
+.cashier-panel h3 { margin: 0 0 12px; }
+.cashier-order { display: grid; gap: 8px; }
+.cashier-order p { margin: 0; }
+.cashier-payment-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.cashier-actions { display: flex; flex-wrap: wrap; gap: 8px; }

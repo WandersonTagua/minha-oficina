@@ -304,6 +304,52 @@ test("fluxos críticos da oficina", async (context) => {
   const mechanicLogin = await login(baseUrl, "wanderson@mecanico.teste", "12345678");
   const mechanicCookie = mechanicLogin.cookie;
 
+  let cashierCookie = "";
+  let counterCookie = "";
+  let customerId = "";
+  await context.test("balcão cadastra e consulta clientes com isolamento por oficina", async () => {
+    const createdUser = await request(baseUrl, "/api/team", { method: "POST", cookie: managerCookie, body: { name: "Pessoa Balcão", email: "balcao@oficina.teste", password: "senha1234", role: "counter" } });
+    assert.equal(createdUser.response.status, 201);
+    const counter = await login(baseUrl, "balcao@oficina.teste", "senha1234");
+    assert.equal(counter.body.user.role, "counter");
+    counterCookie = counter.cookie;
+    const warehouseCreated = await request(baseUrl, "/api/team", { method: "POST", cookie: managerCookie, body: { name: "Almoxarifado Teste", email: "estoque@oficina.teste", password: "senha1234", role: "warehouse" } });
+    assert.equal(warehouseCreated.response.status, 201);
+    const warehouse = await login(baseUrl, "estoque@oficina.teste", "senha1234");
+    assert.equal(warehouse.body.user.role, "warehouse");
+    assert.equal((await request(baseUrl, "/api/cashier", { cookie: warehouse.cookie })).response.status, 403);
+    assert.equal((await request(baseUrl, "/api/team", { cookie: warehouse.cookie })).response.status, 403);
+    assert.equal((await request(baseUrl, "/api/customers/lookup", { method: "POST", cookie: warehouse.cookie, body: { cpf: "52998224725" } })).response.status, 403);
+    const cashierCreated = await request(baseUrl, "/api/team", { method: "POST", cookie: managerCookie, body: { name: "Pessoa Caixa", email: "caixa@oficina.teste", password: "senha1234", role: "cashier" } });
+    assert.equal(cashierCreated.response.status, 201);
+    const cashier = await login(baseUrl, "caixa@oficina.teste", "senha1234");
+    assert.equal(cashier.body.user.role, "cashier"); cashierCookie = cashier.cookie;
+    const customer = { name: "Cliente Teste", cpf: "529.982.247-25", phone: "75999999999" };
+    const create = (body, cookie = counter.cookie) => request(baseUrl, "/api/customers", { method: "POST", cookie, body });
+    const lookup = (cpf, cookie = counter.cookie) => request(baseUrl, "/api/customers/lookup", { method: "POST", cookie, body: { cpf } });
+    assert.equal((await create({ ...customer, cpf: "11111111111" })).response.status, 400);
+    assert.equal((await create(customer, mechanicCookie)).response.status, 403);
+    const saved = await create(customer);
+    assert.equal(saved.response.status, 201);
+    customerId = saved.body.customer.id;
+    assert.equal((await create(customer)).response.status, 409);
+    assert.equal((await lookup("52998224725")).body.customer.id, saved.body.customer.id);
+    assert.equal((await lookup(customer.cpf, mechanicCookie)).response.status, 403);
+    assert.equal((await lookup("11111111111")).response.status, 400);
+    assert.equal((await request(baseUrl, "/api/team", { cookie: counter.cookie })).response.status, 403);
+    assert.equal((await request(baseUrl, "/api/profile", { method: "PUT", cookie: counter.cookie, body: { workshopLatitude: "0", workshopLongitude: "0" } })).response.status, 403);
+    assert.equal((await request(baseUrl, "/api/tv", { method: "PUT", cookie: counter.cookie, body: {} })).response.status, 403);
+    assert.equal((await request(baseUrl, "/api/tools", { method: "POST", cookie: counter.cookie, body: {} })).response.status, 403);
+    assert.equal((await request(baseUrl, "/api/services", { cookie: counter.cookie })).response.status, 200);
+    const store = JSON.parse(fs.readFileSync(process.env.DATA_FILE, "utf8"));
+    store.customers.push({ id: "outro-cliente", organizationId: "outra-oficina", cpf: "11144477735", name: "Outra Pessoa", phone: "75999999999" });
+    fs.writeFileSync(process.env.DATA_FILE, JSON.stringify(store));
+    assert.equal((await lookup("11144477735")).body.customer, null);
+    const backup = await request(baseUrl, "/api/backup/export", { cookie: managerCookie });
+    assert.ok(backup.body.data.customers.some((item) => item.id === saved.body.customer.id));
+    assert.ok(!backup.body.data.customers.some((item) => item.id === "outro-cliente"));
+  });
+
   await context.test("mecânico não acessa gestão e entra na fila pela localização", async () => {
     const forbidden = await request(baseUrl, "/api/team", { cookie: mechanicCookie });
     assert.equal(forbidden.response.status, 403);
@@ -349,6 +395,17 @@ test("fluxos críticos da oficina", async (context) => {
     assert.equal(service.rejectionReason, rejectionReason);
   });
 
+  await context.test("balcão vincula cliente e despacha pela fila", async () => {
+    const dispatch = (id) => request(baseUrl, "/api/services", { method: "POST", cookie: counterCookie, body: { mechanicId, title: "Verificar freios", customerId: id } });
+    assert.equal((await dispatch("outro-cliente")).response.status, 400);
+    const result = await dispatch(customerId);
+    assert.equal(result.response.status, 201);
+    const service = result.body.active.find((item) => item.title === "Verificar freios");
+    assert.equal(service.customerName, "Cliente Teste");
+    const rejected = await request(baseUrl, `/api/services/${service.id}/reject`, { method: "POST", cookie: mechanicCookie, body: { rejectionReason: "Outro atendimento" } });
+    assert.equal(rejected.response.status, 200);
+  });
+
   let serviceId = "";
   await context.test("gestor despacha e mecânico aceita o serviço", async () => {
     const invalidPlate = await request(baseUrl, "/api/services", {
@@ -359,7 +416,7 @@ test("fluxos críticos da oficina", async (context) => {
     const dispatched = await request(baseUrl, "/api/services", {
       method: "POST",
       cookie: managerCookie,
-      body: { mechanicId, title: "Diagnóstico eletrônico", notes: "Verificar luz da injeção", plate: "abc-1234" },
+      body: { mechanicId, customerId, quotedAmount: "120,50", paymentSuggestion: "pix", title: "Diagnóstico eletrônico", notes: "Verificar luz da injeção", plate: "abc-1234" },
     });
     assert.equal(dispatched.response.status, 201, JSON.stringify(dispatched.body));
     serviceId = dispatched.body.active[0].id;
@@ -524,11 +581,35 @@ test("fluxos críticos da oficina", async (context) => {
     const finish = (chargedAmount) => request(baseUrl, `/api/services/${serviceId}/finish`, {
       method: "POST", cookie: mechanicCookie, body: { chargedAmount },
     });
+    assert.deepEqual((await request(baseUrl, "/api/cashier", { cookie: cashierCookie })).body.pending, []);
     assert.equal((await finish("-1,00")).response.status, 400);
     const finished = await finish("120,50");
     assert.equal(finished.response.status, 200);
     const order = finished.body.history.find((service) => service.id === serviceId);
     assert.equal(order.chargedAmountCents, 12050);
+    const cashQueue = await request(baseUrl, "/api/cashier", { cookie: cashierCookie });
+    assert.equal(cashQueue.response.status, 200);
+    assert.equal(cashQueue.body.pending.length, 1);
+    assert.equal(cashQueue.body.pending[0].customerName, "Cliente Teste");
+    assert.equal(cashQueue.body.pending[0].paymentSuggestion, "pix");
+    assert.equal(cashQueue.body.pending[0].chargedAmountCents, 12050);
+    assert.equal((await request(baseUrl, "/api/cashier", { cookie: counterCookie })).response.status, 403);
+    assert.equal((await request(baseUrl, "/api/services", { cookie: cashierCookie })).response.status, 403);
+    const pdf = await fetch(`${baseUrl}/api/services/${serviceId}/pdf?view=1`, { headers: { Cookie: cashierCookie } });
+    assert.equal(pdf.status, 200); assert.match(pdf.headers.get("content-type"), /application\/pdf/); assert.match(pdf.headers.get("content-disposition"), /^inline/);
+    const pay = (cookie, method) => request(baseUrl, `/api/services/${serviceId}/checkout`, { method: "POST", cookie, body: { method } });
+    assert.equal((await pay(counterCookie, "pix")).response.status, 403);
+    assert.equal((await pay(cashierCookie, "a_combinar")).response.status, 400);
+    const attempts = await Promise.all([pay(cashierCookie, "debito"), pay(cashierCookie, "debito")]);
+    assert.deepEqual(attempts.map((result) => result.response.status).sort(), [200, 409]);
+    const paid = attempts.find((result) => result.response.status === 200);
+    assert.equal(paid.body.payment.method, "debito");
+    assert.equal(paid.body.payment.amountCents, 12050);
+    assert.equal((await pay(cashierCookie, "pix")).response.status, 409);
+    const afterPayment = await request(baseUrl, "/api/cashier", { cookie: cashierCookie });
+    assert.equal(afterPayment.body.pending.length, 0);
+    assert.equal(afterPayment.body.recent[0].id, serviceId);
+
     const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date(order.finishedAt));
     const route = `/api/services/sales?from=${date}&to=${date}`;
     const report = await request(baseUrl, route, { cookie: mechanicCookie });
@@ -542,6 +623,16 @@ test("fluxos críticos da oficina", async (context) => {
     assert.deepEqual(history.body.services.map((service) => service.id), [serviceId]);
     const colleagueHistory = await request(baseUrl, `/api/services/records?q=${searchTerm}`, { cookie: colleague.cookie });
     assert.deepEqual(colleagueHistory.body.services, []);
+    const managementPath = `/api/management/services?from=${date}&to=${date}`;
+    const management = await request(baseUrl, managementPath, { cookie: managerCookie });
+    assert.equal(management.response.status, 200);
+    assert.equal(management.body.count, 1);
+    assert.equal(management.body.totalCents, 12050);
+    assert.equal(management.body.mechanics[0].count, 1);
+    assert.equal(management.body.services[0].id, serviceId);
+    assert.equal((await request(baseUrl, managementPath, { cookie: counterCookie })).response.status, 403);
+    assert.equal((await request(baseUrl, managementPath, { cookie: mechanicCookie })).response.status, 403);
+    assert.equal((await request(baseUrl, "/api/management/services?from=2026-02-30&to=2026-03-01", { cookie: managerCookie })).response.status, 400);
     const shopServices = await request(baseUrl, "/api/services", { cookie: managerCookie });
     assert.equal(shopServices.body.all.find((service) => service.id === serviceId).chargedAmountCents, undefined);
   });

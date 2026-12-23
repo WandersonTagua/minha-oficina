@@ -135,6 +135,7 @@ function createEmptyStore() {
     users: [],
     authSessions: {},
     organizations: [],
+    customers: [],
     registrationInvites: [],
     autonomousApplications: [],
     auditLog: [],
@@ -166,6 +167,7 @@ async function readStore({ strict = false, retryMigration = true } = {}) {
     if (strict && !Array.isArray(store.users)) throw new Error("Cadastro de usuários inválido.");
     store.users ||= [];
     store.organizations ||= [];
+    store.customers ||= [];
     store.registrationInvites ||= [];
     store.auditLog ||= [];
     store.accessLog ||= [];
@@ -222,7 +224,7 @@ function migrateStore(store) {
       user.role = index === 0 ? "owner" : "manager";
       changed = true;
     }
-    if (!["owner", "manager", "employee", "reception", "autonomous"].includes(user.role)) {
+    if (!["owner", "manager", "employee", "reception", "counter", "cashier", "warehouse", "autonomous"].includes(user.role)) {
       user.role = "employee";
       changed = true;
     }
@@ -426,6 +428,7 @@ function organizationExport(store, organizationId, generatedAt = new Date().toIS
     data: {
       users: (store.users || []).filter((item) => item.organizationId === organizationId).map(userForExport),
       organizations: organization ? [organization] : [],
+      customers: (store.customers || []).filter((customer) => customer.organizationId === organizationId),
       registrationInvites: [],
       attendance: (store.attendance || []).filter((entry) => entry.organizationId === organizationId),
       services,
@@ -448,6 +451,7 @@ function backupForUser(store, user) {
     data: {
       users: (store.users || []).map(userForExport),
       organizations: store.organizations || [],
+      customers: store.customers || [],
       registrationInvites: (store.registrationInvites || []).map(inviteForExport),
       attendance: store.attendance || [],
       services: store.services || [],
@@ -1290,20 +1294,23 @@ function canConfirmAccountEmailChange(user) {
 }
 
 function isOperationalRole(role) {
-  return ["manager", "reception"].includes(role);
+  return ["manager", "reception", "counter"].includes(role);
 }
 
 function normalizeTeamRole(value, fallback = "employee") {
   const role = sanitizeText(value, 20);
-  return ["employee", "manager", "reception"].includes(role) ? role : fallback;
+  return ["employee", "manager", "reception", "counter", "cashier", "warehouse"].includes(role) ? role : fallback;
 }
 
 function roleLabel(role) {
   const labels = {
     owner: "Dono do site",
     autonomous: "Mecânico autônomo",
-    manager: "Gestor",
+    manager: "Administrador da oficina",
     reception: "Recepção",
+    counter: "Balcão",
+    cashier: "Caixa",
+    warehouse: "Almoxarifado",
     employee: "Mecânico",
   };
   return labels[role] || role;
@@ -1589,6 +1596,7 @@ function publicService(service, includeChargedAmount = false, compact = false) {
     mechanicName: service.mechanicName,
     managerId: service.managerId,
     managerName: service.managerName,
+    customerName: service.customerName || "",
     title: service.title,
     notes: service.notes,
     mechanicUpdates: usePhotoUrls ? updates.map((update, index) => ({ ...update, photo: photoUrl(update.photo, `update-${index}`) })) : updates,
@@ -2027,7 +2035,7 @@ async function requireUser(request, response, compact = false) {
     return null;
   }
   const organization = findOrganization(store, user.organizationId);
-  const accessError = ["manager", "employee", "reception"].includes(user.role)
+  const accessError = ["manager", "employee", "reception", "counter", "cashier", "warehouse"].includes(user.role)
     ? subscriptionAccessError(organization)
     : "";
   if (accessError) {
@@ -2379,7 +2387,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const organization = findOrganization(store, user.organizationId);
-    const accessError = ["manager", "employee", "reception"].includes(user.role)
+    const accessError = ["manager", "employee", "reception", "counter", "cashier", "warehouse"].includes(user.role)
       ? subscriptionAccessError(organization)
       : "";
     if (accessError) {
@@ -2544,6 +2552,22 @@ async function handleApi(request, response, pathname) {
     && !/^\/api\/services\/(?:start|sales|records|suggestions|[^/]+\/(?:update|finish|history|open|pdf|photos\/[^/]+))$/.test(pathname)) {
     sendJson(response, 403, { error: "Função indisponível para mecânicos autônomos." });
     return;
+  }
+
+  if (context.user.role === "warehouse" && pathname !== "/api/auth/change-password") {
+    sendJson(response, 403, { error: "Função indisponível para o almoxarifado." }); return;
+  }
+
+  if (context.user.role === "cashier" && !["/api/cashier", "/api/auth/change-password"].includes(pathname)
+    && !/^\/api\/services\/[^/]+\/(?:pdf|checkout)$/.test(pathname)) {
+    sendJson(response, 403, { error: "Função indisponível para o caixa." }); return;
+  }
+
+  if (context.user.role === "counter" && (pathname === "/api/profile" && request.method === "PUT"
+    || pathname === "/api/tv" && request.method === "PUT"
+    || pathname === "/api/tv/media" && request.method === "POST"
+    || (pathname === "/api/tools" || pathname.startsWith("/api/tools/")) && request.method !== "GET")) {
+    sendJson(response, 403, { error: "Esta função é restrita à administração da oficina." }); return;
   }
 
   if (request.method === "POST" && pathname === "/api/obd/explain") {
@@ -2891,7 +2915,7 @@ async function handleApi(request, response, pathname) {
     const users = context.user.role === "owner"
       ? context.store.users.filter((user) => user.role === "manager")
       : context.store.users.filter(
-          (user) => ["employee", "reception"].includes(user.role) && user.organizationId === context.user.organizationId,
+          (user) => ["employee", "reception", "counter", "cashier", "warehouse"].includes(user.role) && user.organizationId === context.user.organizationId,
         );
     sendJson(response, 200, {
       role: context.user.role,
@@ -2915,7 +2939,7 @@ async function handleApi(request, response, pathname) {
     const isOwnerEditingManager = context.user.role === "owner" && target.role === "manager";
     const isManagerEditingOwnTeam = context.user.role === "manager" &&
       target.organizationId === context.user.organizationId &&
-      ["employee", "reception"].includes(target.role);
+      ["employee", "reception", "counter", "cashier", "warehouse"].includes(target.role);
     if (!isOwnerEditingManager && !isManagerEditingOwnTeam) {
       sendJson(response, 403, { error: "Você não tem permissão para editar este cadastro." });
       return;
@@ -2973,7 +2997,7 @@ async function handleApi(request, response, pathname) {
     await writeStore(context.store);
     const users = context.user.role === "owner"
       ? context.store.users.filter((user) => user.role === "manager")
-      : context.store.users.filter((user) => ["employee", "reception"].includes(user.role) && user.organizationId === context.user.organizationId);
+      : context.store.users.filter((user) => ["employee", "reception", "counter", "cashier", "warehouse"].includes(user.role) && user.organizationId === context.user.organizationId);
     sendJson(response, 200, { user: publicTeamUser(target, context.store), users: users.map((user) => publicTeamUser(user, context.store)) });
     return;
   }
@@ -3295,6 +3319,7 @@ async function handleApi(request, response, pathname) {
       targetId: organizationId,
     });
     context.store.organizations = context.store.organizations.filter((item) => item.id !== organizationId);
+    context.store.customers = (context.store.customers || []).filter((item) => item.organizationId !== organizationId);
     context.store.users = context.store.users.filter((user) => user.organizationId !== organizationId);
     context.store.attendance = (context.store.attendance || []).filter((entry) => entry.organizationId !== organizationId);
     context.store.services = remainingServices;
@@ -3327,6 +3352,46 @@ async function handleApi(request, response, pathname) {
       .filter((user) => user.role === "manager")
       .map((user) => publicTeamUser(user, context.store));
     sendJson(response, 200, { ok: true, users });
+    return;
+  }
+
+  if (request.method === "GET" && pathname === "/api/cashier") {
+    if (!["cashier", "manager"].includes(context.user.role) || !context.user.organizationId) { sendJson(response, 403, { error: "Acesso restrito ao caixa." }); return; }
+    const entries = (context.store.services || []).filter((service) => !service.autonomous && service.organizationId === context.user.organizationId && service.status === "finished" && service.cashierEnabled)
+      .sort((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt));
+    const toEntry = (service) => ({ id: service.id, title: service.title, plate: service.plate || "", customerName: service.customerName || service.acceptance?.vehicleOwnerName || "Cliente não informado", mechanicName: service.mechanicName, finishedAt: service.finishedAt, chargedAmountCents: service.chargedAmountCents ?? null, paymentSuggestion: service.paymentSuggestion || "", payment: service.cashierPayment || null });
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, { pending: entries.filter((service) => !service.cashierPayment).map(toEntry), recent: entries.filter((service) => service.cashierPayment).slice(0, 20).map(toEntry) }); return;
+  }
+
+  if (["/api/customers", "/api/customers/lookup"].includes(pathname) && request.method === "POST") {
+    if (!canOperateYard(context.user) || !context.user.organizationId) { sendJson(response, 403, { error: "Cadastro de clientes indisponível para este perfil." }); return; }
+    const validCpf = (value) => {
+      if (!/^\d{11}$/.test(value) || /^(\d)\1{10}$/.test(value)) return false;
+      for (let n = 9; n <= 10; n++) {
+        let sum = 0;
+        for (let i = 0; i < n; i++) sum += Number(value[i]) * (n + 1 - i);
+        if ((sum * 10 % 11) % 10 !== Number(value[n])) return false;
+      }
+      return true;
+    };
+    response.setHeader("Cache-Control", "no-store");
+    const body = await readJsonBody(request);
+    const rawCpf = String(body.cpf || "");
+    const cpf = rawCpf.replace(/\D/g, "");
+    if (!validCpf(cpf)) { sendJson(response, 400, { error: "Informe um CPF válido." }); return; }
+    const customers = context.store.customers ||= [];
+    const existing = customers.find((item) => item.organizationId === context.user.organizationId && item.cpf === cpf);
+    if (pathname === "/api/customers/lookup") { sendJson(response, 200, { customer: existing || null }); return; }
+    if (existing) { sendJson(response, 409, { error: "Já existe um cliente com este CPF nesta oficina." }); return; }
+    const name = sanitizeText(body.name, 120);
+    const phone = sanitizeText(body.phone, 30);
+    if (name.length < 3 || phone.replace(/\D/g, "").length < 10 || phone.replace(/\D/g, "").length > 11) { sendJson(response, 400, { error: "Informe o nome e um telefone com DDD válidos." }); return; }
+    const customer = { id: crypto.randomUUID(), organizationId: context.user.organizationId, cpf, name, phone, createdAt: new Date().toISOString() };
+    customers.push(customer);
+    recordAudit(context.store, context.user, "customer.created", { organizationId: context.user.organizationId, targetId: customer.id });
+    await writeStore(context.store);
+    sendJson(response, 201, { customer });
     return;
   }
 
@@ -3515,6 +3580,38 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  if (request.method === "GET" && pathname === "/api/management/services") {
+    if (context.user.role !== "manager" || !context.user.organizationId) {
+      sendJson(response, 403, { error: "Disponível apenas para a administração da oficina." }); return;
+    }
+    const params = new URL(request.url, "http://localhost").searchParams;
+    const from = params.get("from") || "";
+    const to = params.get("to") || "";
+    if (!isSalesDate(from) || !isSalesDate(to) || from > to) { sendJson(response, 400, { error: "Informe um intervalo válido de datas." }); return; }
+    const closed = (context.store.services || []).filter((service) => {
+      if (service.autonomous || service.organizationId !== context.user.organizationId || service.status !== "finished") return false;
+      const time = Date.parse(service.finishedAt);
+      if (!Number.isFinite(time)) return false;
+      const day = salesDateFormatter.format(time);
+      return day >= from && day <= to;
+    }).sort((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt) || String(a.id).localeCompare(String(b.id)));
+    const mechanics = new Map(); let totalCents = 0; let withoutAmount = 0;
+    for (const service of closed) {
+      const amount = Number.isSafeInteger(service.chargedAmountCents) ? service.chargedAmountCents : null;
+      if (amount === null) withoutAmount++; else totalCents += amount;
+      const id = service.mechanicId || "";
+      const group = mechanics.get(id) || { id, name: service.mechanicName || "Mecânico não informado", count: 0, totalCents: 0, withoutAmount: 0 };
+      group.count++; if (amount === null) group.withoutAmount++; else group.totalCents += amount;
+      mechanics.set(id, group);
+    }
+    const requested = Number(params.get("page") || 1); const pageCount = Math.max(1, Math.ceil(closed.length / 20));
+    const page = Number.isSafeInteger(requested) ? Math.max(1, Math.min(requested, pageCount)) : 1;
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, { count: closed.length, totalCents, withoutAmount, mechanics: [...mechanics.values()], page, pageCount,
+      services: closed.slice((page - 1) * 20, page * 20).map((service) => ({ id: service.id, title: service.title, plate: service.plate || "", customerName: service.customerName || service.acceptance?.vehicleOwnerName || "", mechanicName: service.mechanicName || "", finishedAt: service.finishedAt, chargedAmountCents: Number.isSafeInteger(service.chargedAmountCents) ? service.chargedAmountCents : null })) });
+    return;
+  }
+
   if (request.method === "GET" && pathname === "/api/services/sales") {
     if (!["autonomous", "employee"].includes(context.user.role)) {
       sendJson(response, 403, { error: "Consulta disponível para mecânicos." });
@@ -3609,6 +3706,17 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const body = await readJsonBody(request);
+    const cashierEnabled = Object.hasOwn(body, "paymentSuggestion");
+    const paymentSuggestion = sanitizeText(body.paymentSuggestion, 30);
+    const paymentMethods = ["dinheiro", "pix", "debito", "credito", "a_combinar"];
+    const quotedText = String(body.quotedAmount ?? "").trim();
+    const quotedAmountCents = quotedText ? parseChargedAmount(quotedText) : null;
+    if (cashierEnabled && (!paymentMethods.includes(paymentSuggestion) || quotedAmountCents === null)) {
+      sendJson(response, 400, { error: "Informe um valor previsto válido e a forma de pagamento sugerida." }); return;
+    }
+    const customerId = sanitizeText(body.customerId, 80);
+    const customer = customerId && (context.store.customers || []).find((item) => item.id === customerId && item.organizationId === context.user.organizationId);
+    if (customerId && !customer) { sendJson(response, 400, { error: "Cliente não encontrado nesta oficina." }); return; }
     const mechanicId = sanitizeText(body.mechanicId, 80);
     const title = sanitizeText(body.title, 140);
     const notes = sanitizeText(body.notes, 500);
@@ -3643,6 +3751,9 @@ async function handleApi(request, response, pathname) {
       organizationId: context.user.organizationId,
       managerId: context.user.id,
       managerName: context.user.name,
+      customerId: customer?.id || "",
+      customerName: customer?.name || "",
+      cashierEnabled, paymentSuggestion, quotedAmountCents,
       mechanicId: mechanic.id,
       mechanicName: mechanic.name,
       title,
@@ -3673,7 +3784,8 @@ async function handleApi(request, response, pathname) {
     const isHistoryEdit = request.method === "PATCH" && action === "history";
     const isHistoryDelete = request.method === "DELETE" && pathname === `/api/services/${id}/history`;
     const isOpenDelete = request.method === "DELETE" && pathname === `/api/services/${id}/open`;
-    const writesService = isFinish || isHistoryEdit || isHistoryDelete || isOpenDelete;
+    const isCheckout = request.method === "POST" && action === "checkout";
+    const writesService = isFinish || isHistoryEdit || isHistoryDelete || isOpenDelete || isCheckout;
     const serviceBody = writesService ? await readJsonBody(request) : null;
     if (writesService) context.store = await readStore();
     const service = (context.store.services || []).find((item) => item.id === id);
@@ -3682,6 +3794,18 @@ async function handleApi(request, response, pathname) {
       : context.user.role === "autonomous" || service.organizationId !== context.user.organizationId)) {
       sendJson(response, 404, { error: "ServiÃ§o nÃ£o encontrado." });
       return;
+    }
+
+    if (isCheckout) {
+      if (!["cashier", "manager"].includes(context.user.role)) { sendJson(response, 403, { error: "Apenas o caixa ou administrador pode registrar o pagamento." }); return; }
+      if (service.autonomous || !service.cashierEnabled || service.status !== "finished") { sendJson(response, 409, { error: "A ordem não está disponível para o caixa." }); return; }
+      if (service.cashierPayment) { sendJson(response, 409, { error: "O pagamento desta ordem já foi registrado." }); return; }
+      if (!Number.isSafeInteger(service.chargedAmountCents) || service.chargedAmountCents < 0) { sendJson(response, 400, { error: "A ordem está sem valor informado." }); return; }
+      const method = sanitizeText(serviceBody?.method, 30);
+      if (!["dinheiro", "pix", "debito", "credito"].includes(method)) { sendJson(response, 400, { error: "Selecione a forma de pagamento recebida." }); return; }
+      service.cashierPayment = { method, amountCents: service.chargedAmountCents, receivedAt: new Date().toISOString(), receivedBy: context.user.id, receivedByName: context.user.name };
+      recordAudit(context.store, context.user, "service.payment_recorded", { organizationId: context.user.organizationId, targetId: service.id });
+      await writeStore(context.store); sendJson(response, 200, { ok: true, payment: service.cashierPayment }); return;
     }
 
     if (request.method === "GET" && action === "photos" && pathname === `/api/services/${id}/photos/${photoKey}`) {
@@ -3712,9 +3836,9 @@ async function handleApi(request, response, pathname) {
     }
 
     if (request.method === "GET" && action === "pdf" && pathname === `/api/services/${id}/pdf`) {
-      if (!service.autonomous || service.status !== "finished") {
-        sendJson(response, 409, { error: "O PDF fica disponível após a conclusão do serviço autônomo." });
-        return;
+      if (service.status !== "finished") { sendJson(response, 409, { error: "O PDF fica disponível após a conclusão do serviço." }); return; }
+      if (!service.autonomous && !["cashier", "manager", "counter", "reception"].includes(context.user.role) && service.mechanicId !== context.user.id) {
+        sendJson(response, 403, { error: "O PDF está disponível para pessoas autorizadas." }); return;
       }
       let printableService = service;
       if (postgresStorage) {
@@ -3724,12 +3848,13 @@ async function handleApi(request, response, pathname) {
           acceptance: { ...service.acceptance, dashboardPhoto: photo },
         };
       }
-      const pdf = await renderServicePdf(printableService);
+      const organization = findOrganization(context.store, service.organizationId);
+      const pdf = await renderServicePdf({ ...printableService, organizationName: organization?.name || "" });
       const plate = normalizePlate(service.plate) || "veiculo";
       const reference = id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8);
       response.writeHead(200, {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="ordem-${plate}-${reference}.pdf"`,
+        "Content-Disposition": `${new URL(request.url, "http://localhost").searchParams.get("view") === "1" ? "inline" : "attachment"}; filename="ordem-${plate}-${reference}.pdf"`,
         "Content-Length": pdf.length,
         "Cache-Control": "private, no-store",
       });
@@ -3908,7 +4033,7 @@ async function handleApi(request, response, pathname) {
           sendJson(response, 400, { error: "Informe um valor válido, como 150,00." });
           return;
         }
-        service.chargedAmountCents = cents;
+        service.chargedAmountCents = cents ?? service.quotedAmountCents ?? null;
       }
       service.status = "finished";
       service.finishedAt = new Date().toISOString();

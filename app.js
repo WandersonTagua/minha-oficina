@@ -289,6 +289,20 @@ function showAuth() {
   plateSearchPager.reset();
   state.profileEditing = false;
   elements.dispatchServiceForm.reset();
+  document.getElementById("customerCreateForm").reset();
+  document.getElementById("customerSearchForm").reset();
+  document.getElementById("customerCreateForm").hidden = true;
+  document.getElementById("customerSearchForm").hidden = true;
+  document.getElementById("customerResult").replaceChildren();
+  document.getElementById("cashierPending").replaceChildren();
+  document.getElementById("cashierRecent").replaceChildren();
+  document.getElementById("cashierStatus").textContent = "";
+  cashierSnapshot = "";
+  document.getElementById("managementResults").replaceChildren();
+  document.getElementById("managementStatus").textContent = "";
+  document.getElementById("managementPages").hidden = true;
+  selectedDispatchCustomer = null;
+  document.getElementById("dispatchCustomerLabel").textContent = "Cliente não vinculado. Consulte ou cadastre um cliente acima para vinculá-lo.";
   elements.employeeServicesList.replaceChildren();
   document.querySelector("#autonomousServicesList").replaceChildren();
   document.querySelector("#autonomousSponsorMedia video")?.pause();
@@ -746,7 +760,7 @@ function applyAuthenticatedUser(user) {
 function showAuthenticated(user) {
   state.sessionPhase = "loading";
   applyAuthenticatedUser(user);
-  const startingSection = { autonomous: "mechanicalTom", employee: "attendance", owner: "team" };
+  const startingSection = { autonomous: "mechanicalTom", employee: "attendance", owner: "team", cashier: "cashier", warehouse: "warehouse" };
   showSection(savedSectionFor(user) || startingSection[user.role] || "home");
   document.body.classList.remove("auth-pending", "session-checking");
   document.body.classList.add("authenticated", "app-loading");
@@ -1164,6 +1178,8 @@ function checkServicesPayload(services, user) {
 }
 
 async function refreshRoleData(user) {
+  if (user.role === "warehouse") { await apiForResume("/api/auth/me"); return; }
+  if (user.role === "cashier") { await loadCashierQueue(); return; }
   if (user.role === "autonomous") {
     const services = await apiForResume("/api/services");
     if (state.user !== user) return;
@@ -1255,7 +1271,7 @@ function createElement(tag, className, text) {
 }
 
 function isOperationalRole(role = state.user?.role) {
-  return ["manager", "reception"].includes(role);
+  return ["manager", "reception", "counter"].includes(role);
 }
 
 function hasGaragePremium() {
@@ -1271,8 +1287,11 @@ function requireGaragePremium() {
 function roleLabel(role) {
   const labels = {
     owner: "Dono do site",
-    manager: "Gestor",
+    manager: "Administrador da oficina",
     reception: "Recepção",
+    counter: "Balcão",
+    cashier: "Caixa",
+    warehouse: "Almoxarifado",
     employee: "Mecânico",
   };
   return labels[role] || role;
@@ -1530,14 +1549,16 @@ function setupRoleUi() {
   document.querySelectorAll("[data-section]").forEach((button) => {
     const section = button.dataset.section;
     const managerSections = role === "manager"
-      ? ["home", "inventory", "profile", "tv", "team", "security"]
-      : ["home", "inventory", "profile", "tv", "security"];
+      ? ["home", "management", "cashier", "inventory", "profile", "tv", "team", "security"]
+      : role === "counter" ? ["home", "security"] : ["home", "inventory", "profile", "tv", "security"];
     const employeeSections = ["inventory", "attendance", "serviceHistory", "autonomousSales", "security"];
     const ownerSections = ["team", "security", "mechanicalTom", "apiUsage"];
     const visible =
       (role === "owner" && ownerSections.includes(section)) ||
       (isOperationalRole(role) && managerSections.includes(section)) ||
       (role === "employee" && employeeSections.includes(section)) ||
+      (role === "cashier" && ["cashier", "security"].includes(section)) ||
+      (role === "warehouse" && ["warehouse", "security"].includes(section)) ||
       (role === "autonomous" && ["mechanicalTom", "serviceHistory", "autonomousSales", "security"].includes(section)) ||
       (section === "vehicleLookup" && hasGaragePremium());
     button.hidden = !visible || (button.hasAttribute("data-owner-only") && role !== "owner");
@@ -1560,19 +1581,19 @@ function setupRoleUi() {
   elements.teamRole.value = "employee";
   elements.teamRole.querySelector('option[value="manager"]').hidden = role !== "owner";
   elements.topbarEyebrow.textContent =
-    role === "owner" ? "GESTÃO DO SITE" : isOperationalRole(role) ? "GESTÃO DA OFICINA" : "PAINEL DO MECÂNICO";
+    role === "owner" ? "GESTÃO DO SITE" : role === "warehouse" ? "ALMOXARIFADO" : role === "cashier" ? "CAIXA" : role === "counter" ? "BALCÃO" : isOperationalRole(role) ? "ADMINISTRAÇÃO DA OFICINA" : "PAINEL DO MECÂNICO";
   elements.teamFormTitle.textContent = role === "owner" ? "Cadastro direto de oficina e gestor" : "Cadastrar colaborador";
   elements.teamFormHelp.textContent =
     role === "owner"
       ? "Envie um convite ao cliente ou cadastre a oficina e o gestor diretamente."
-      : "O colaborador usará o celular para marcar presença.";
+      : "Escolha a função de cada colaborador para definir seu acesso.";
   elements.teamSubmitButton.textContent = role === "owner" ? "Cadastrar gestor" : "Cadastrar colaborador";
   elements.teamFormToggleButton.hidden = role === "owner";
   document.getElementById("generateManagerPassword").hidden = role !== "owner";
   setTeamFormCollapsed(role !== "owner");
-  elements.teamNavLabel.textContent = role === "owner" ? "Clientes/Oficinas" : "Equipe/Fila";
+  elements.teamNavLabel.textContent = role === "owner" ? "Clientes/Oficinas" : "Funcionários";
   document.getElementById("profileNavLabel").textContent = isOperationalRole(role) ? "Configurações da oficina" : "Meus dados";
-  document.querySelector("#addToolButton").hidden = !["manager", "employee", "reception"].includes(role);
+  document.querySelector("#addToolButton").hidden = !["manager", "employee", "reception", "counter"].includes(role);
   document.querySelector("#reportButton").hidden = !isOperationalRole(role);
   document.querySelector("#sidebarReportButton").hidden = !isOperationalRole(role);
   document.querySelector(".sidebar-card").hidden = !isOperationalRole(role);
@@ -1881,9 +1902,9 @@ function editTeamMember(user) {
   if (email === null) return;
   let role = user.role;
   if (state.user?.role === "manager") {
-    const roleInput = window.prompt("Função: employee para Mecânico ou reception para Recepção", user.role);
+    const roleInput = window.prompt("Função: employee para Mecânico, reception para Recepção, counter para Balcão, cashier para Caixa ou warehouse para Almoxarifado", user.role);
     if (roleInput === null) return;
-    role = roleInput === "reception" ? "reception" : "employee";
+    role = ["employee", "reception", "counter", "cashier", "warehouse"].includes(roleInput) ? roleInput : user.role;
   }
   const password = window.prompt("Nova senha (opcional, deixe em branco para manter)", "");
   if (password === null) return;
@@ -2079,7 +2100,7 @@ function renderAvailableMechanics() {
         ),
       );
       row.append(info);
-      if (state.user?.role === "manager") {
+      if (isOperationalRole(state.user?.role)) {
         const choose = createElement("button", "button button-secondary manager-choose-mechanic", "Despachar");
         choose.type = "button";
         choose.addEventListener("click", () => {
@@ -2102,6 +2123,7 @@ function createServiceSummary(service) {
   title.append(createElement("small", "", `${service.mechanicName} · ${formatDateTime(service.createdAt)}`));
   top.append(title, createElement("span", `service-status ${service.status}`, serviceStatusLabel(service.status)));
   item.append(top);
+  if (service.customerName) item.append(createElement("small", "service-meta", `Cliente: ${service.customerName}`));
   if (service.notes) item.append(createElement("p", "", service.notes));
   if (service.plate || service.mileage) {
     item.append(createElement("small", "service-meta", `Placa ${service.plate || "-"} · Km ${service.mileage || "-"}`));
@@ -3999,6 +4021,114 @@ async function loadApiUsage(event) {
   }
 }
 
+
+
+let cashierSnapshot = "";
+let cashierRequest = 0;
+const paymentNames = { dinheiro: "Dinheiro", pix: "Pix", debito: "Cartão de débito", credito: "Cartão de crédito", a_combinar: "A combinar" };
+async function loadCashierQueue(force = false) {
+  const user = state.user;
+  if (!user || !["cashier", "manager"].includes(user.role)) return;
+  const requestId = ++cashierRequest;
+  const status = document.getElementById("cashierStatus");
+  try {
+    const data = await apiForResume("/api/cashier");
+    if (state.user !== user || requestId !== cashierRequest) return;
+    const snapshot = JSON.stringify(data);
+    if (!force && snapshot === cashierSnapshot) return;
+    cashierSnapshot = snapshot; status.textContent = "";
+    const makeCard = (service) => {
+      const card = createElement("article", "service-item cashier-order");
+      card.append(createElement("strong", "", service.customerName), createElement("p", "", [service.title, service.plate].filter(Boolean).join(" · ")),
+        createElement("small", "service-meta", `Mecânico: ${service.mechanicName || "Não informado"} · Concluído: ${formatDateTime(service.finishedAt)}`),
+        createElement("strong", "", service.chargedAmountCents === null ? "Valor não informado" : formatCurrency(service.chargedAmountCents / 100)),
+        createElement("small", "service-meta", `Pagamento previsto: ${paymentNames[service.paymentSuggestion] || "Não informado"}`));
+      if (service.payment) {
+        card.append(createElement("p", "service-meta", `Recebido em ${formatDateTime(service.payment.receivedAt)} · ${paymentNames[service.payment.method] || service.payment.method} · ${service.payment.receivedByName}`));
+      } else {
+        const form = document.createElement("form"); form.className = "cashier-payment-form";
+        const label = createElement("label", "field"); label.append(createElement("span", "", "Forma de pagamento recebida"));
+        const select = document.createElement("select"); select.required = true;
+        select.append(new Option("Selecione", ""));
+        for (const key of ["dinheiro", "pix", "debito", "credito"]) select.append(new Option(paymentNames[key], key));
+        if (service.paymentSuggestion !== "a_combinar" && paymentNames[service.paymentSuggestion]) select.value = service.paymentSuggestion;
+        label.append(select);
+        const pay = createElement("button", "button button-primary", "Confirmar recebimento e dar baixa"); pay.type = "submit"; pay.disabled = service.chargedAmountCents === null;
+        form.append(label, pay);
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (!window.confirm(`Confirmar recebimento de ${formatCurrency(service.chargedAmountCents / 100)} de ${service.customerName} por ${paymentNames[select.value]}?`)) return;
+          pay.disabled = true;
+          try {
+            await api(`/api/services/${encodeURIComponent(service.id)}/checkout`, { method: "POST", body: JSON.stringify({ method: select.value }) });
+            if (state.user !== user) return;
+            showToast("Pagamento registrado e ordem baixada."); await loadCashierQueue(true);
+          } catch (error) { if (state.user === user) { showToast(error.message); await loadCashierQueue(true); } }
+          finally { pay.disabled = false; }
+        }); card.append(form);
+      }
+      const actions = createElement("div", "cashier-actions");
+      const print = createElement("a", "button button-secondary", "Abrir PDF para imprimir");
+      print.href = `/api/services/${encodeURIComponent(service.id)}/pdf?view=1`; print.target = "_blank"; print.rel = "noopener";
+      const share = createElement("button", "button button-secondary", "Compartilhar PDF pelo WhatsApp"); share.type = "button";
+      const fallback = createServicePdfShare(service, share);
+      actions.append(print, share, fallback); card.append(actions); return card;
+    };
+    for (const [id, entries, empty] of [["cashierPending", data.pending, "Nenhuma ordem aguardando pagamento."], ["cashierRecent", data.recent, "Nenhum pagamento recente."]]) {
+      const list = document.getElementById(id); list.replaceChildren(...(entries.length ? entries.map(makeCard) : [createElement("p", "service-meta", empty)]));
+    }
+  } catch (error) { if (state.user === user && requestId === cashierRequest) { status.textContent = error.message; throw error; } }
+}
+
+let managementPageNumber = 1;
+let managementRequest = 0;
+async function loadManagementServices(page) {
+  const user = state.user;
+  if (user?.role !== "manager") return;
+  const form = document.getElementById("managementForm");
+  const status = document.getElementById("managementStatus");
+  const results = document.getElementById("managementResults");
+  const pages = document.getElementById("managementPages");
+  const requestId = ++managementRequest;
+  status.textContent = "Carregando serviços…";
+  results.replaceChildren(); pages.hidden = true;
+  try {
+    const params = new URLSearchParams({ from: form.elements.from.value, to: form.elements.to.value, page: String(page) });
+    const data = await api("/api/management/services?" + params);
+    if (state.user !== user || requestId !== managementRequest) return;
+    status.textContent = ""; managementPageNumber = data.page;
+    const summary = createElement("div", "card management-summary");
+    summary.append(createElement("h3", "", "Resumo do período"), createElement("p", "", `${data.count} serviços concluídos`),
+      createElement("p", "", `Valores informados: ${formatCurrency(data.totalCents / 100)}`),
+      createElement("p", "service-meta", `${data.withoutAmount} sem valor informado. Os valores de serviço não indicam pagamentos recebidos.`));
+    const mechanics = createElement("div", "card management-mechanics");
+    mechanics.append(createElement("h3", "", "Serviços concluídos por mecânico"));
+    const max = Math.max(1, ...data.mechanics.map((item) => item.count));
+    if (!data.mechanics.length) mechanics.append(createElement("p", "", "Nenhum serviço concluído no período."));
+    for (const item of data.mechanics) {
+      const row = createElement("div", "management-mechanic");
+      row.append(createElement("strong", "", item.name), createElement("span", "", `${item.count} · ${formatCurrency(item.totalCents / 100)}${item.withoutAmount ? ` · ${item.withoutAmount} sem valor` : ""}`));
+      const progress = document.createElement("progress"); progress.max = max; progress.value = item.count; progress.setAttribute("aria-label", `Serviços de ${item.name}`); row.append(progress); mechanics.append(row);
+    }
+    const list = createElement("div", "card management-list"); list.append(createElement("h3", "", "Serviços concluídos"));
+    if (!data.services.length) list.append(createElement("p", "", "Nenhum serviço concluído no período."));
+    for (const service of data.services) {
+      const row = createElement("article", "service-item");
+      row.append(createElement("strong", "", service.title), createElement("small", "service-meta", [service.plate, service.customerName, service.mechanicName, formatDateTime(service.finishedAt)].filter(Boolean).join(" · ")),
+        createElement("small", "service-meta", service.chargedAmountCents === null ? "Valor não informado" : formatCurrency(service.chargedAmountCents / 100)));
+      list.append(row);
+    }
+    results.replaceChildren(summary, mechanics, list);
+    document.getElementById("managementPage").textContent = `Página ${data.page} de ${data.pageCount}`;
+    document.getElementById("managementPrevious").disabled = data.page <= 1;
+    document.getElementById("managementNext").disabled = data.page >= data.pageCount;
+    pages.hidden = data.pageCount <= 1;
+  } catch (error) { if (state.user === user && requestId === managementRequest) status.textContent = error.message; }
+}
+document.getElementById("managementForm").addEventListener("submit", (event) => { event.preventDefault(); void loadManagementServices(1); });
+document.getElementById("managementPrevious").addEventListener("click", () => void loadManagementServices(managementPageNumber - 1));
+document.getElementById("managementNext").addEventListener("click", () => void loadManagementServices(managementPageNumber + 1));
+
 function showSection(sectionName) {
   if (sectionName === "vehicleLookup" && !requireGaragePremium()) return;
   if (state.user) {
@@ -4009,6 +4139,9 @@ function showSection(sectionName) {
   if (sectionName === "team") updateTeamLayout();
   const titles = {
     home: "Início",
+    management: "Administração",
+    cashier: "Caixa",
+    warehouse: "Almoxarifado",
     inventory: "Inventário",
     profile: isOperationalRole() ? "Configurações da oficina" : "Meus dados",
     tv: "Painel TV",
@@ -4024,6 +4157,15 @@ function showSection(sectionName) {
     security: "Segurança e dados",
   };
   elements.homeSection.classList.toggle("active", sectionName === "home");
+  document.getElementById("warehouseSection").classList.toggle("active", sectionName === "warehouse" && state.user?.role === "warehouse");
+  document.getElementById("cashierSection").classList.toggle("active", sectionName === "cashier" && ["cashier", "manager"].includes(state.user?.role));
+  if (sectionName === "cashier" && ["cashier", "manager"].includes(state.user?.role)) void loadCashierQueue().catch(() => {});
+  document.getElementById("managementSection").classList.toggle("active", sectionName === "management" && state.user?.role === "manager");
+  if (sectionName === "management" && state.user?.role === "manager") {
+    const form = document.getElementById("managementForm");
+    if (!form.elements.from.value || !form.elements.to.value) { const period = currentSalesPeriod(); form.elements.from.value = period.from; form.elements.to.value = period.to; }
+    void loadManagementServices(1);
+  }
   elements.inventorySection.classList.toggle("active", sectionName === "inventory");
   elements.profileSection.classList.toggle("active", sectionName === "profile");
   elements.tvSection.classList.toggle("active", sectionName === "tv");
@@ -4072,7 +4214,7 @@ function showSection(sectionName) {
       : button.dataset.section === sectionName;
     button.classList.toggle("active", isActiveTeamMode);
   });
-  const canAddTool = ["manager", "employee", "reception"].includes(state.user?.role);
+  const canAddTool = ["manager", "employee", "reception", "counter"].includes(state.user?.role);
   const showInventoryActions = canAddTool && sectionName === "inventory";
   document.querySelector("#addToolButton").hidden = !showInventoryActions;
   document.querySelector("#reportButton").hidden = !showInventoryActions;
@@ -4291,6 +4433,9 @@ function refreshServices() {
 async function fetchServicesUpdate() {
   const user = state.user;
   if (!user || (!user.organizationId && user.role !== "autonomous")) return;
+  if (user.role === "warehouse") { await apiForResume("/api/auth/me"); return; }
+  if (user.role === "cashier") { await loadCashierQueue(); return; }
+  if (user.role === "manager" && document.getElementById("cashierSection").classList.contains("active")) await loadCashierQueue();
   refreshCurrentSalesPeriod();
   const previous = state.services;
   try {
@@ -4348,6 +4493,52 @@ function stopServicesPolling() {
   }
 }
 
+
+let selectedDispatchCustomer = null;
+const customerCreateForm = document.getElementById("customerCreateForm");
+const customerSearchForm = document.getElementById("customerSearchForm");
+const customerResult = document.getElementById("customerResult");
+function showCustomerForm(form) {
+  customerCreateForm.hidden = form !== customerCreateForm;
+  customerSearchForm.hidden = form !== customerSearchForm;
+  customerResult.replaceChildren();
+  form.querySelector("input").focus();
+}
+document.getElementById("customerCreateOpen").addEventListener("click", () => showCustomerForm(customerCreateForm));
+document.getElementById("customerSearchOpen").addEventListener("click", () => showCustomerForm(customerSearchForm));
+function showCustomer(customer) {
+  customerResult.replaceChildren();
+  if (!customer) { customerResult.textContent = "Nenhum cliente encontrado com este CPF."; return; }
+  customerResult.append(createElement("strong", "", customer.name), createElement("p", "", "Telefone: " + customer.phone));
+  const select = createElement("button", "button button-secondary", "Vincular ao despacho");
+  select.type = "button";
+  select.addEventListener("click", () => {
+    selectedDispatchCustomer = customer;
+    document.getElementById("dispatchCustomerLabel").textContent = `Cliente: ${customer.name}`;
+    elements.dispatchMechanic.focus();
+  });
+  customerResult.append(select);
+}
+customerCreateForm.addEventListener("submit", async (event) => {
+  event.preventDefault(); const user = state.user; const button = event.submitter; button.disabled = true;
+  try {
+    const data = Object.fromEntries(new FormData(customerCreateForm));
+    const result = await api("/api/customers", { method: "POST", body: JSON.stringify(data) });
+    if (state.user !== user) return;
+    customerCreateForm.reset(); customerCreateForm.hidden = true; showCustomer(result.customer); showToast("Cliente cadastrado.");
+  } catch (error) { if (state.user === user) customerResult.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+customerSearchForm.addEventListener("submit", async (event) => {
+  event.preventDefault(); const user = state.user; const button = event.submitter; button.disabled = true;
+  try {
+    const cpf = customerSearchForm.elements.cpf.value;
+    const result = await api("/api/customers/lookup", { method: "POST", body: JSON.stringify({ cpf }) });
+    if (state.user === user) showCustomer(result.customer);
+  } catch (error) { if (state.user === user) customerResult.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+
 async function submitDispatchService(event) {
   event.preventDefault();
   const mechanicId = elements.dispatchMechanic.value;
@@ -4359,6 +4550,8 @@ async function submitDispatchService(event) {
   const title = elements.dispatchTitle.value;
   const notes = elements.dispatchNotes.value;
   const plate = elements.dispatchPlate.value;
+  const quotedAmount = document.getElementById("dispatchQuotedAmount").value.trim();
+  const paymentSuggestion = document.getElementById("dispatchPaymentSuggestion").value;
   const button = event.submitter;
   if (button) button.disabled = true;
   try {
@@ -4366,6 +4559,8 @@ async function submitDispatchService(event) {
       method: "POST",
       body: JSON.stringify({
         mechanicId,
+        customerId: selectedDispatchCustomer?.id || "",
+        quotedAmount, paymentSuggestion,
         plate: plate.trim(),
         title: title.trim(),
         notes: notes.trim(),
@@ -4374,6 +4569,8 @@ async function submitDispatchService(event) {
     setServicesFromPayload(services);
     if (elements.dispatchMechanic.value === mechanicId && elements.dispatchPlate.value === plate && elements.dispatchTitle.value === title && elements.dispatchNotes.value === notes) {
       elements.dispatchServiceForm.reset();
+      selectedDispatchCustomer = null;
+      document.getElementById("dispatchCustomerLabel").textContent = "Cliente não vinculado. Consulte ou cadastre um cliente acima para vinculá-lo.";
     }
     renderServices();
     showToast("Serviço enviado para o mecânico.");

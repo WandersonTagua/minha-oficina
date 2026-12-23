@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=121" />
+    <link rel="stylesheet" href="/styles.css?v=122" />
   </head>
   <body class="auth-pending session-checking">
     <div class="connection-notice" id="connectionNotice">
@@ -213,6 +213,14 @@
             <span class="nav-icon">⌂</span>
             Início
           </button>
+          <button class="nav-item" data-section="warehouse" hidden><span class="nav-icon">▦</span> Almoxarifado</button>
+          <button class="nav-item" data-section="cashier" hidden>
+            <span class="nav-icon">$</span> Caixa
+          </button>
+          <button class="nav-item" data-section="management" hidden>
+            <span class="nav-icon">▥</span>
+            Administração
+          </button>
           <button class="nav-item" data-section="inventory">
             <span class="nav-icon">▦</span>
             Inventário
@@ -318,6 +326,24 @@
               <div class="banner-symbol" data-organization-logo data-logo-fallback-image="/icon-192.png?v=46" aria-hidden="true"><img src="/icon-192.png?v=46" alt="" /></div>
             </div>
 
+            <section class="card counter-customers" aria-labelledby="counterCustomersTitle">
+              <h3 id="counterCustomersTitle">Clientes</h3>
+              <div class="counter-customer-actions">
+                <button class="button button-primary" type="button" id="customerCreateOpen">Cadastrar cliente</button>
+                <button class="button button-secondary" type="button" id="customerSearchOpen">Consultar por CPF</button>
+              </div>
+              <form id="customerCreateForm" class="counter-customer-form" hidden>
+                <label class="field"><span>Nome completo</span><input name="name" maxlength="120" required autocomplete="name" /></label>
+                <label class="field"><span>CPF</span><input name="cpf" inputmode="numeric" maxlength="14" required autocomplete="off" /></label>
+                <label class="field"><span>Telefone com DDD</span><input name="phone" type="tel" maxlength="20" required autocomplete="tel" /></label>
+                <button class="button button-primary" type="submit">Salvar cliente</button>
+              </form>
+              <form id="customerSearchForm" class="counter-customer-form" hidden>
+                <label class="field"><span>CPF</span><input name="cpf" inputmode="numeric" maxlength="14" required autocomplete="off" /></label>
+                <button class="button button-primary" type="submit">Consultar</button>
+              </form>
+              <div id="customerResult" role="status" aria-live="polite"></div>
+            </section>
             <div class="dispatch-grid">
               <article class="card dispatch-card">
                 <div class="dispatch-card-header">
@@ -372,6 +398,7 @@
                   </div>
                 </div>
                 <form id="dispatchServiceForm" class="dispatch-form">
+                  <p class="field-wide" id="dispatchCustomerLabel">Cliente não vinculado. Consulte ou cadastre um cliente acima para vinculá-lo.</p>
                   <label class="field">
                     <span>Mecânico</span>
                     <select id="dispatchMechanic" required>
@@ -386,6 +413,8 @@
                     <span>Serviço</span>
                     <input id="dispatchTitle" type="text" placeholder="Ex.: Diagnóstico de injeção" required />
                   </label>
+                  <label class="field"><span>Valor previsto (R$)</span><input id="dispatchQuotedAmount" inputmode="decimal" maxlength="12" placeholder="Ex.: 150,00" required /></label>
+                  <label class="field"><span>Forma de pagamento prevista</span><select id="dispatchPaymentSuggestion" required><option value="">Selecione</option><option value="dinheiro">Dinheiro</option><option value="pix">Pix</option><option value="debito">Cartão de débito</option><option value="credito">Cartão de crédito</option><option value="a_combinar">A combinar</option></select></label>
                   <label class="field field-wide">
                     <span>Observações</span>
                     <textarea id="dispatchNotes" rows="3" placeholder="Detalhes enviados ao mecânico"></textarea>
@@ -394,6 +423,37 @@
                 </form>
               </article>
             </div>
+          </div>
+        </section>
+
+        <section class="page-section" id="warehouseSection">
+          <div class="card cashier-panel"><h2>Almoxarifado</h2><p>O cadastro de peças e serviços ainda está em desenvolvimento.</p></div>
+        </section>
+
+        <section class="page-section" id="cashierSection">
+          <div class="profile-layout">
+            <div class="section-intro"><h2>Caixa</h2><p>Confira os serviços concluídos e registre os pagamentos recebidos.</p></div>
+            <div id="cashierStatus" role="status" aria-live="polite"></div>
+            <article class="card cashier-panel"><h3>Aguardando pagamento</h3><div id="cashierPending" class="service-list"></div></article>
+            <article class="card cashier-panel"><h3>Pagamentos recentes</h3><div id="cashierRecent" class="service-list"></div></article>
+          </div>
+        </section>
+
+        <section class="page-section" id="managementSection">
+          <div class="profile-layout">
+            <div class="section-intro"><h2>Administração da oficina</h2><p>Consulte os serviços concluídos e os valores informados no período.</p></div>
+            <form id="managementForm" class="card counter-customer-form">
+              <label class="field"><span>Data inicial</span><input name="from" type="date" required /></label>
+              <label class="field"><span>Data final</span><input name="to" type="date" required /></label>
+              <button class="button button-primary" type="submit">Consultar</button>
+            </form>
+            <div id="managementStatus" role="status" aria-live="polite"></div>
+            <div id="managementResults"></div>
+            <nav id="managementPages" class="service-record-pages" aria-label="Páginas dos serviços concluídos" hidden>
+              <button type="button" class="button button-secondary" id="managementPrevious">Anterior</button>
+              <span id="managementPage"></span>
+              <button type="button" class="button button-secondary" id="managementNext">Próxima</button>
+            </nav>
           </div>
         </section>
 
@@ -812,6 +872,9 @@
                   <select id="teamRole">
                     <option value="employee">Mecânico</option>
                     <option value="reception">Recepção</option>
+                    <option value="counter">Balcão</option>
+                    <option value="cashier">Caixa</option>
+                    <option value="warehouse">Almoxarifado</option>
                     <option value="manager">Gestor</option>
                   </select>
                 </label>
@@ -1314,6 +1377,6 @@
 
     <div class="toast" id="toast" role="status"></div>
     <script src="/sales-tickets.js?v=2"></script>
-    <script src="/app.js?v=124"></script>
+    <script src="/app.js?v=125"></script>
   </body>
 </html>

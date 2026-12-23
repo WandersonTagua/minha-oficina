@@ -73,6 +73,8 @@ async function renderServicePdf(service) {
     doc.fontSize(27).fillColor(ink).text("Ordem de serviço");
     doc.font("Helvetica").fontSize(10).fillColor(muted).text("Serviço finalizado");
     doc.moveDown(1.5);
+    field("Oficina", service.organizationName);
+    field("Cliente", service.customerName || acceptance.vehicleOwnerName);
     field("Mecânico", service.mechanicName);
     field("Início", formatDate(service.acceptedAt || service.createdAt));
     field("Conclusão", formatDate(service.finishedAt));
